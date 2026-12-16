@@ -1,6 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!--
+  iDroid projection, back to front:
+  camera feed (the world behind the projection) > hologram wash > HUD > rolling interference line > boot beam.
+  The HUD is three real tabs (SCAN, LOG, CONFIG), a description line and a prompt bar whose buttons
+  change with the tab and the selected ration.
+-->
 <FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
-    xmlns:app="http://schemas.android.com/apk/res-auto"
     xmlns:tools="http://schemas.android.com/tools"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
@@ -8,19 +13,17 @@
     android:clipToPadding="false"
     android:background="@drawable/bg_idroid_root">
 
-    <!-- Layer 1: Always-on Camera Feed (TextureView-backed so it can be colour graded) -->
     <androidx.camera.view.PreviewView
         android:id="@+id/cameraPreviewView"
         android:layout_width="match_parent"
         android:layout_height="match_parent" />
 
-    <!-- Layer 2: iDroid Holographic Overlay (teal wash, light band, grain, scanlines) -->
     <com.kazuhira.hcsync.IdroidOverlayView
         android:id="@+id/idroidOverlayView"
         android:layout_width="match_parent"
         android:layout_height="match_parent" />
 
-    <!-- Layer 3: Main iDroid User Interface (tilts as one piece with the gyroscope) -->
+    <!-- ===================== HUD (tilts as one piece with the gyroscope) ===================== -->
     <LinearLayout
         android:id="@+id/layoutIdroidUi"
         android:layout_width="match_parent"
@@ -28,13 +31,12 @@
         android:orientation="vertical"
         android:clipChildren="false"
         android:clipToPadding="false"
-        android:paddingStart="16dp"
-        android:paddingEnd="16dp"
+        android:paddingStart="14dp"
+        android:paddingEnd="14dp"
         android:paddingTop="10dp"
-        android:paddingBottom="10dp">
+        android:paddingBottom="12dp">
 
-        <!-- ===================== iDroid System Header ===================== -->
-        <!-- Row 1: version + optics status; row 2: the model line gets the full width so it never wraps -->
+        <!-- Status strip -->
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
@@ -46,40 +48,23 @@
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
                 android:layout_weight="1"
-                android:text="KAZUHIRA SYNC VER 2.3.1"
-                android:textSize="12sp"
+                android:text="Kazuhira Sync 2.4.0"
+                android:textSize="13sp"
                 android:maxLines="1"
-                android:ellipsize="end"
-                android:fontFamily="@font/share_tech_mono"
-                android:letterSpacing="0.04"
-                android:textColor="@color/idroid_text_sub" />
+                android:fontFamily="@font/rajdhani_semibold"
+                android:textColor="@color/idroid_text_main" />
 
             <TextView
                 android:id="@+id/tvOpticalStatus"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:layout_marginStart="8dp"
-                android:text="OPTICS // STANDBY"
-                android:textSize="12sp"
+                android:text="Optics standby"
+                android:textSize="13sp"
                 android:maxLines="1"
-                android:fontFamily="@font/share_tech_mono"
-                android:letterSpacing="0.06"
-                android:textColor="@color/idroid_text_dim" />
+                android:fontFamily="@font/rajdhani_medium"
+                android:textColor="@color/idroid_line" />
         </LinearLayout>
 
-        <TextView
-            android:id="@+id/tvModelSubtitle"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:text="GEMINI // GEMINI-3.8-FLASH"
-            android:textSize="12sp"
-            android:maxLines="1"
-            android:ellipsize="end"
-            android:fontFamily="@font/rajdhani_bold"
-            android:letterSpacing="0.06"
-            android:textColor="@color/idroid_amber" />
-
-        <!-- ===================== iDroid Tab Strip (INTEL FILE | RATIONS | CONFIG) ===================== -->
         <com.kazuhira.hcsync.IdroidTabBar
             android:id="@+id/tabBar"
             android:layout_width="match_parent"
@@ -87,461 +72,259 @@
             android:layout_marginTop="6dp"
             android:layout_marginBottom="10dp" />
 
-        <!-- Cards Container (allows parallax tilt without clipping card borders) -->
-        <LinearLayout
+        <!-- ===================== Panels ===================== -->
+        <FrameLayout
+            android:id="@+id/panelHost"
             android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:orientation="vertical"
-            android:clipChildren="false"
-            android:clipToPadding="false">
+            android:layout_height="0dp"
+            android:layout_weight="1"
+            android:clipChildren="true">
 
-            <!-- ===================== Today Summary: solid cyan iDroid data tile ===================== -->
+            <!-- SCAN: today's totals, then a clear viewfinder over the camera feed -->
             <LinearLayout
-                android:id="@+id/cardTodaySummary"
+                android:id="@+id/panelScan"
                 android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:orientation="vertical"
-                android:layout_marginBottom="12dp">
-
-                <!-- Tile caption sits above the tile, like the player name on FOB cards -->
-                <TextView
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:text="Daily Ration Status"
-                    android:textSize="16sp"
-                    android:fontFamily="@font/rajdhani_semibold"
-                    android:textColor="@color/idroid_text_main"
-                    android:layout_marginBottom="2dp" />
+                android:layout_height="match_parent"
+                android:orientation="vertical">
 
                 <LinearLayout
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:orientation="vertical"
-                    android:background="@drawable/bg_idroid_data_card">
+                    android:background="@drawable/bg_idroid_today"
+                    android:paddingStart="10dp"
+                    android:paddingEnd="10dp"
+                    android:paddingTop="5dp"
+                    android:paddingBottom="7dp">
+
+                    <TextView
+                        android:id="@+id/tvTodayCount"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="Today, no rations yet"
+                        android:textSize="13sp"
+                        android:fontFamily="@font/rajdhani_semibold"
+                        android:textColor="@color/idroid_line" />
 
                     <LinearLayout
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:orientation="horizontal"
-                        android:gravity="center_vertical"
-                        android:paddingStart="10dp"
-                        android:paddingEnd="10dp"
-                        android:paddingTop="6dp">
-
-                        <TextView
-                            android:layout_width="0dp"
-                            android:layout_height="wrap_content"
-                            android:layout_weight="1"
-                            android:text="Caloric Intake"
-                            android:textSize="13sp"
-                            android:fontFamily="@font/rajdhani_semibold"
-                            android:textColor="@color/idroid_data_card_text" />
-
-                        <TextView
-                            android:id="@+id/tvTodayCount"
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
-                            android:text="0 RATIONS"
-                            android:textSize="12sp"
-                            android:fontFamily="@font/share_tech_mono"
-                            android:textColor="@color/idroid_data_card_text" />
-                    </LinearLayout>
-
-                    <LinearLayout
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:orientation="horizontal"
-                        android:gravity="bottom"
-                        android:paddingStart="10dp"
-                        android:paddingEnd="10dp">
+                        android:gravity="bottom">
 
                         <TextView
                             android:id="@+id/tvTodayCalories"
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
                             android:text="0"
-                            android:textSize="34sp"
+                            android:textSize="32sp"
                             android:includeFontPadding="false"
                             android:fontFamily="@font/share_tech_mono"
-                            android:textColor="@color/idroid_data_card_text" />
+                            android:textColor="@color/idroid_text_main" />
 
                         <TextView
-                            android:layout_width="wrap_content"
+                            android:layout_width="0dp"
                             android:layout_height="wrap_content"
+                            android:layout_weight="1"
                             android:text="kcal"
                             android:textSize="13sp"
                             android:fontFamily="@font/share_tech_mono"
-                            android:textColor="@color/idroid_data_card_text_dim"
-                            android:layout_marginStart="6dp"
-                            android:layout_marginBottom="4dp" />
-                    </LinearLayout>
+                            android:textColor="@color/idroid_line"
+                            android:layout_marginStart="5dp"
+                            android:layout_marginBottom="3dp" />
 
-                    <!-- Footer band: macro totals -->
-                    <LinearLayout
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:orientation="horizontal"
-                        android:background="@drawable/bg_idroid_data_band"
-                        android:layout_marginTop="6dp"
-                        android:paddingStart="10dp"
-                        android:paddingEnd="10dp"
-                        android:paddingTop="4dp"
-                        android:paddingBottom="4dp"
-                        android:weightSum="3">
-
-                        <LinearLayout
-                            android:layout_width="0dp"
+                        <TextView
+                            android:id="@+id/tvTodayMacros"
+                            android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:layout_weight="1"
-                            android:orientation="horizontal"
-                            android:gravity="center_vertical">
-                            <TextView
-                                android:layout_width="wrap_content"
-                                android:layout_height="wrap_content"
-                                android:text="Protein"
-                                android:textSize="12sp"
-                                android:fontFamily="@font/rajdhani_medium"
-                                android:textColor="@color/idroid_data_card_text_dim" />
-                            <TextView
-                                android:id="@+id/tvTodayProtein"
-                                android:layout_width="wrap_content"
-                                android:layout_height="wrap_content"
-                                android:text="0g"
-                                android:textSize="14sp"
-                                android:fontFamily="@font/share_tech_mono"
-                                android:textColor="@color/idroid_data_card_text"
-                                android:layout_marginStart="5dp" />
-                        </LinearLayout>
-
-                        <LinearLayout
-                            android:layout_width="0dp"
-                            android:layout_height="wrap_content"
-                            android:layout_weight="1"
-                            android:orientation="horizontal"
-                            android:gravity="center_vertical">
-                            <TextView
-                                android:layout_width="wrap_content"
-                                android:layout_height="wrap_content"
-                                android:text="Carbs"
-                                android:textSize="12sp"
-                                android:fontFamily="@font/rajdhani_medium"
-                                android:textColor="@color/idroid_data_card_text_dim" />
-                            <TextView
-                                android:id="@+id/tvTodayCarbs"
-                                android:layout_width="wrap_content"
-                                android:layout_height="wrap_content"
-                                android:text="0g"
-                                android:textSize="14sp"
-                                android:fontFamily="@font/share_tech_mono"
-                                android:textColor="@color/idroid_data_card_text"
-                                android:layout_marginStart="5dp" />
-                        </LinearLayout>
-
-                        <LinearLayout
-                            android:layout_width="0dp"
-                            android:layout_height="wrap_content"
-                            android:layout_weight="1"
-                            android:orientation="horizontal"
-                            android:gravity="center_vertical">
-                            <TextView
-                                android:layout_width="wrap_content"
-                                android:layout_height="wrap_content"
-                                android:text="Fat"
-                                android:textSize="12sp"
-                                android:fontFamily="@font/rajdhani_medium"
-                                android:textColor="@color/idroid_data_card_text_dim" />
-                            <TextView
-                                android:id="@+id/tvTodayFat"
-                                android:layout_width="wrap_content"
-                                android:layout_height="wrap_content"
-                                android:text="0g"
-                                android:textSize="14sp"
-                                android:fontFamily="@font/share_tech_mono"
-                                android:textColor="@color/idroid_data_card_text"
-                                android:layout_marginStart="5dp" />
-                        </LinearLayout>
+                            android:text="P 0g   C 0g   F 0g"
+                            android:textSize="14sp"
+                            android:fontFamily="@font/share_tech_mono"
+                            android:textColor="@color/idroid_text_main"
+                            android:layout_marginBottom="3dp" />
                     </LinearLayout>
                 </LinearLayout>
+
+                <com.kazuhira.hcsync.IdroidReticleView
+                    android:id="@+id/reticleView"
+                    android:layout_width="match_parent"
+                    android:layout_height="0dp"
+                    android:layout_weight="1" />
             </LinearLayout>
 
-            <!-- ===================== Target Acquisition: iDroid menu rows ===================== -->
-            <LinearLayout
-                android:id="@+id/cardAcquireTarget"
+            <!-- LOG: rations grouped by day; the selected one opens in place -->
+            <FrameLayout
+                android:id="@+id/panelLog"
                 android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:orientation="vertical">
+                android:layout_height="match_parent"
+                android:background="@drawable/bg_idroid_list"
+                android:visibility="gone">
 
-                <TextView
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:text="Target Acquisition"
-                    android:textSize="16sp"
-                    android:fontFamily="@font/rajdhani_semibold"
-                    android:textColor="@color/idroid_text_main"
-                    android:layout_marginBottom="4dp" />
-
-                <!-- Highlighted (selected) row -->
-                <Button
-                    android:id="@+id/btnTakePhoto"
-                    android:stateListAnimator="@animator/idroid_press"
+                <ListView
+                    android:id="@+id/listViewHistory"
                     android:layout_width="match_parent"
-                    android:layout_height="48dp"
-                    android:text="Capture Target Scan"
-                    android:textAllCaps="false"
-                    android:textSize="15sp"
-                    android:fontFamily="@font/rajdhani_semibold"
-                    android:gravity="center_vertical|start"
-                    android:paddingStart="12dp"
-                    android:paddingEnd="12dp"
-                    android:insetTop="0dp"
-                    android:insetBottom="0dp"
-                    android:textColor="@color/idroid_btn_primary_text"
-                    app:backgroundTint="@color/idroid_btn_primary_bg"
-                    app:rippleColor="@color/idroid_cyan"
-                    app:cornerRadius="0dp" />
+                    android:layout_height="match_parent"
+                    android:divider="@null"
+                    android:dividerHeight="0dp"
+                    android:choiceMode="none"
+                    android:scrollbars="vertical"
+                    android:scrollbarSize="2dp"
+                    android:scrollbarThumbVertical="@color/idroid_text_main"
+                    android:scrollbarTrackVertical="@color/idroid_border_dim"
+                    android:scrollbarStyle="outsideOverlay"
+                    android:fadeScrollbars="true"
+                    android:requiresFadingEdge="vertical"
+                    android:fadingEdgeLength="20dp"
+                    android:listSelector="@android:color/transparent"
+                    android:overScrollMode="never" />
 
-                <ProgressBar
-                    android:id="@+id/progressBar"
-                    style="?android:attr/progressBarStyleHorizontal"
+                <TextView
+                    android:id="@+id/tvLogEmpty"
                     android:layout_width="match_parent"
-                    android:layout_height="3dp"
-                    android:layout_marginTop="4dp"
-                    android:indeterminate="true"
-                    android:indeterminateTint="@color/idroid_cyan_glow"
-                    android:visibility="gone" />
-            </LinearLayout>
-        </LinearLayout>
-
-        <!-- ===================== Ration Log ("Results Log" list) ===================== -->
-        <!-- Strictly clipped so list items never overlap upper cards when scrolling -->
-        <LinearLayout
-            android:id="@+id/layoutRationSection"
-            android:layout_width="match_parent"
-            android:layout_height="0dp"
-            android:layout_weight="1"
-            android:orientation="vertical"
-            android:layout_marginTop="12dp"
-            android:clipChildren="true"
-            android:clipToPadding="true">
-
-            <TextView
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:text="Ration Log"
-                android:textSize="16sp"
-                android:fontFamily="@font/rajdhani_semibold"
-                android:textColor="@color/idroid_text_main"
-                android:layout_marginBottom="4dp" />
-
-            <!-- Column header band -->
-            <LinearLayout
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:orientation="horizontal"
-                android:gravity="center_vertical"
-                android:background="@drawable/bg_idroid_column_header"
-                android:paddingStart="8dp"
-                android:paddingEnd="8dp"
-                android:paddingTop="3dp"
-                android:paddingBottom="3dp">
-
-                <TextView
-                    android:id="@+id/tvColTime"
-                    android:layout_width="46dp"
                     android:layout_height="wrap_content"
-                    android:text="Time"
-                    android:textSize="12sp"
-                    android:fontFamily="@font/rajdhani_medium"
-                    android:textColor="@color/idroid_text_sub" />
-
-                <TextView
-                    android:layout_width="0dp"
-                    android:layout_height="wrap_content"
-                    android:layout_weight="1"
-                    android:text="Ration"
-                    android:textSize="12sp"
-                    android:fontFamily="@font/rajdhani_medium"
-                    android:textColor="@color/idroid_text_sub" />
-
-                <TextView
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:text="kcal"
-                    android:textSize="12sp"
+                    android:padding="14dp"
+                    android:text="No rations logged yet. Capture a meal on the Scan tab and it shows up here."
+                    android:textSize="14sp"
                     android:fontFamily="@font/rajdhani_medium"
                     android:textColor="@color/idroid_text_sub"
-                    android:layout_marginEnd="24dp" />
-            </LinearLayout>
+                    android:visibility="gone" />
+            </FrameLayout>
 
-            <ListView
-                android:id="@+id/listViewHistory"
-                android:background="@color/idroid_hud_box"
+            <!-- CONFIG: iDroid options list; tapping a row opens its choices underneath -->
+            <ScrollView
+                android:id="@+id/panelConfig"
                 android:layout_width="match_parent"
-                android:layout_height="0dp"
-                android:layout_weight="1"
-                android:clipChildren="true"
-                android:clipToPadding="true"
-                android:divider="@null"
-                android:dividerHeight="0dp"
-                android:scrollbars="vertical"
-                android:scrollbarSize="2dp"
-                android:scrollbarThumbVertical="@color/idroid_text_main"
-                android:scrollbarTrackVertical="@color/idroid_border_dim"
-                android:scrollbarStyle="outsideOverlay"
-                android:fadeScrollbars="true"
-                android:requiresFadingEdge="vertical"
-                android:fadingEdgeLength="20dp"
-                android:listSelector="@android:color/transparent"
-                android:overScrollMode="never" />
-        </LinearLayout>
+                android:layout_height="match_parent"
+                android:background="@drawable/bg_idroid_list"
+                android:fillViewport="true"
+                android:overScrollMode="never"
+                android:visibility="gone">
 
-        <!-- ===================== Footer: description line, button prompts, HUD stats ===================== -->
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="vertical">
+
+                    <LinearLayout android:id="@+id/optProvider" style="@style/IdroidOptionRow">
+                        <TextView style="@style/IdroidOptionLabel" android:text="AI provider" />
+                        <TextView android:id="@+id/tvProviderValue" style="@style/IdroidOptionValue" android:text="Google Gemini" />
+                    </LinearLayout>
+                    <LinearLayout android:id="@+id/layoutProviderChoices" style="@style/IdroidOptionDetail" />
+
+                    <LinearLayout android:id="@+id/optModel" style="@style/IdroidOptionRow">
+                        <TextView style="@style/IdroidOptionLabel" android:text="Model" />
+                        <TextView android:id="@+id/tvModelValue" style="@style/IdroidOptionValue" android:text="gemini-4-hydrogen" />
+                    </LinearLayout>
+                    <LinearLayout android:id="@+id/layoutModelChoices" style="@style/IdroidOptionDetail">
+                        <LinearLayout
+                            android:id="@+id/layoutModelList"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:orientation="vertical" />
+                        <EditText
+                            android:id="@+id/etCustomModel"
+                            style="@style/IdroidField"
+                            android:hint="Model ID, e.g. gemini-4-hydrogen"
+                            android:inputType="text|textNoSuggestions"
+                            android:visibility="gone" />
+                    </LinearLayout>
+
+                    <LinearLayout android:id="@+id/optApiKey" style="@style/IdroidOptionRow">
+                        <TextView android:id="@+id/tvApiKeyLabel" style="@style/IdroidOptionLabel" android:text="API key" />
+                        <TextView android:id="@+id/tvApiKeyValue" style="@style/IdroidOptionValue" android:text="Not set" />
+                    </LinearLayout>
+                    <LinearLayout android:id="@+id/layoutApiKey" style="@style/IdroidOptionDetail">
+                        <EditText
+                            android:id="@+id/etApiKey"
+                            style="@style/IdroidField"
+                            android:hint="Paste your Google AI Studio key"
+                            android:inputType="textPassword" />
+                        <TextView
+                            android:id="@+id/tvApiKeyHelp"
+                            style="@style/IdroidOptionHelp"
+                            android:text="Get a free key at aistudio.google.com. It stays on this phone." />
+                    </LinearLayout>
+
+                    <LinearLayout android:id="@+id/optLastScan" style="@style/IdroidOptionRow"
+                        android:clickable="false" android:focusable="false">
+                        <TextView style="@style/IdroidOptionLabel" android:text="Last scan" />
+                        <TextView android:id="@+id/tvLastScanValue" style="@style/IdroidOptionValue" android:text="No scans yet" />
+                    </LinearLayout>
+
+                    <LinearLayout android:id="@+id/optHealthConnect" style="@style/IdroidOptionRow">
+                        <TextView style="@style/IdroidOptionLabel" android:text="Health Connect" />
+                        <TextView android:id="@+id/tvHcValue" style="@style/IdroidOptionValue" android:text="Checking" />
+                    </LinearLayout>
+
+                    <LinearLayout android:id="@+id/optSamsung" style="@style/IdroidOptionRow">
+                        <TextView style="@style/IdroidOptionLabel" android:text="Samsung Health" />
+                        <TextView style="@style/IdroidOptionValue" android:text="How to see entries" />
+                    </LinearLayout>
+                    <LinearLayout android:id="@+id/layoutSamsungHelp" style="@style/IdroidOptionDetail">
+                        <TextView
+                            style="@style/IdroidOptionHelp"
+                            android:text="Open Samsung Health, go to Settings, then Health Connect, and allow it to read Nutrition. Rations appear in its food diary after the next sync." />
+                    </LinearLayout>
+                </LinearLayout>
+            </ScrollView>
+        </FrameLayout>
+
+        <!-- Analysis progress: a hairline above the description line -->
+        <ProgressBar
+            android:id="@+id/progressBar"
+            style="?android:attr/progressBarStyleHorizontal"
+            android:layout_width="match_parent"
+            android:layout_height="2dp"
+            android:layout_marginTop="6dp"
+            android:indeterminate="true"
+            android:indeterminateTint="@color/idroid_cyan_glow"
+            android:visibility="invisible" />
+
+        <!-- Description line -->
         <com.kazuhira.hcsync.IdroidTypewriterView
             android:id="@+id/statusText"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:text="Awaiting target acquisition. Point optical sensor at meal."
-            android:textSize="13sp"
+            android:minLines="2"
+            android:maxLines="3"
+            android:ellipsize="end"
+            android:layout_marginTop="4dp"
+            android:layout_marginBottom="8dp"
+            android:text="Optics warming up."
+            android:textSize="14sp"
             android:fontFamily="@font/rajdhani_medium"
             android:textColor="@color/idroid_text_main"
-            android:layout_marginTop="8dp"
-            android:maxLines="3"
-            android:ellipsize="end" />
+            android:accessibilityLiveRegion="polite" />
 
+        <!-- Prompt bar: up to three context actions -->
         <LinearLayout
+            android:id="@+id/promptBar"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:orientation="horizontal"
-            android:gravity="bottom"
-            android:layout_marginTop="6dp">
+            android:orientation="horizontal">
 
-            <!-- Button prompts -->
-            <LinearLayout
-                android:layout_width="0dp"
-                android:layout_height="wrap_content"
-                android:layout_weight="1"
-                android:orientation="vertical">
-
-                <LinearLayout
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:orientation="horizontal"
-                    android:gravity="center_vertical">
-
-                    <TextView
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:text="TAP"
-                        android:textSize="11sp"
-                        android:fontFamily="@font/share_tech_mono"
-                        android:textColor="@color/idroid_text_main"
-                        android:background="@drawable/bg_idroid_prompt_glyph"
-                        android:paddingHorizontal="4dp"
-                        android:paddingVertical="1dp" />
-
-                    <TextView
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:text="Ration Details"
-                        android:textSize="13sp"
-                        android:fontFamily="@font/rajdhani_medium"
-                        android:textColor="@color/idroid_text_main"
-                        android:layout_marginStart="6dp" />
-                </LinearLayout>
-
-                <!-- Tap to push rations that have not reached Health Connect yet -->
-                <LinearLayout
-                    android:id="@+id/layoutPendingSync"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:orientation="horizontal"
-                    android:gravity="center_vertical"
-                    android:layout_marginTop="4dp"
-                    android:paddingVertical="2dp"
-                    android:clickable="true"
-                    android:focusable="true"
-                    android:background="?attr/selectableItemBackground"
-                    android:visibility="gone">
-
-                    <TextView
-                        android:id="@+id/tvPendingSync"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:text="⟳ Sync 2 Pending"
-                        android:textSize="13sp"
-                        android:fontFamily="@font/rajdhani_medium"
-                        android:textColor="@color/idroid_warn"
-                        android:background="@drawable/bg_idroid_warn_badge"
-                        android:paddingHorizontal="8dp"
-                        android:paddingVertical="2dp" />
-                </LinearLayout>
-            </LinearLayout>
-
-            <!-- HUD stats block (TIME / GMP / HEROISM) -->
-            <GridLayout
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:columnCount="2">
-
-                <TextView
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:text="TIME"
-                    android:textSize="12sp"
-                    android:fontFamily="@font/share_tech_mono"
-                    android:textColor="@color/idroid_text_sub"
-                    android:layout_marginEnd="14dp" />
-
-                <TextClock
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:layout_gravity="end"
-                    android:format12Hour="hh:mm"
-                    android:format24Hour="HH:mm"
-                    android:textSize="12sp"
-                    android:fontFamily="@font/share_tech_mono"
-                    android:textColor="@color/idroid_text_main" />
-
-                <TextView
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:text="LOGGED"
-                    android:textSize="12sp"
-                    android:fontFamily="@font/share_tech_mono"
-                    android:textColor="@color/idroid_text_sub"
-                    android:layout_marginEnd="14dp" />
-
-                <TextView
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:id="@+id/tvHudRations"
-                    android:layout_gravity="end"
-                    android:text="0"
-                    android:textSize="12sp"
-                    android:fontFamily="@font/share_tech_mono"
-                    android:textColor="@color/idroid_text_main" />
-
-                <TextView
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:text="AVG/7D"
-                    android:textSize="12sp"
-                    android:fontFamily="@font/share_tech_mono"
-                    android:textColor="@color/idroid_text_sub"
-                    android:layout_marginEnd="14dp" />
-
-                <TextView
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:id="@+id/tvHudAvg"
-                    android:layout_gravity="end"
-                    android:text="0"
-                    android:textSize="12sp"
-                    android:fontFamily="@font/share_tech_mono"
-                    android:textColor="@color/idroid_text_main" />
-            </GridLayout>
+            <TextView android:id="@+id/btnPromptA" style="@style/IdroidPrompt" />
+            <TextView android:id="@+id/btnPromptB" style="@style/IdroidPrompt" android:layout_marginStart="6dp" />
+            <TextView android:id="@+id/btnPromptC" style="@style/IdroidPrompt" android:layout_marginStart="6dp" />
         </LinearLayout>
-
     </LinearLayout>
+
+    <!-- Interference line that buzzes up the projection, above the HUD like in the game -->
+    <com.kazuhira.hcsync.IdroidRollLineView
+        android:id="@+id/rollLineView"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:importantForAccessibility="no" />
+
+    <!-- Projector beam for the boot sequence -->
+    <View
+        android:id="@+id/bootBeam"
+        android:layout_width="match_parent"
+        android:layout_height="2dp"
+        android:layout_gravity="center_vertical"
+        android:background="@color/idroid_cyan_glow"
+        android:alpha="0"
+        android:importantForAccessibility="no"
+        tools:alpha="1" />
 
 </FrameLayout>

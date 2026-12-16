@@ -1,21 +1,30 @@
 package com.kazuhira.hcsync
 
 import android.Manifest
+import android.animation.ObjectAnimator
+import android.animation.ValueAnimator
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Bundle
+import android.text.Editable
+import android.text.TextWatcher
 import android.util.Size
-import android.animation.ValueAnimator
 import android.view.HapticFeedbackConstants
 import android.view.LayoutInflater
 import android.view.View
-import android.view.ViewGroup
+import android.view.animation.AccelerateInterpolator
 import android.view.animation.DecelerateInterpolator
-import android.widget.*
+import android.view.inputmethod.InputMethodManager
+import android.widget.EditText
+import android.widget.LinearLayout
+import android.widget.ListView
+import android.widget.ProgressBar
+import android.widget.TextView
+import android.widget.Toast
+import androidx.activity.OnBackPressedCallback
 import androidx.activity.result.ActivityResultLauncher
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.camera.core.CameraSelector
 import androidx.camera.core.ImageCapture
@@ -28,10 +37,13 @@ import androidx.camera.view.PreviewView
 import androidx.concurrent.futures.await
 import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
+import androidx.core.view.AccessibilityDelegateCompat
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.accessibility.AccessibilityNodeInfoCompat
 import androidx.core.view.updatePadding
+import androidx.core.widget.TextViewCompat
 import androidx.health.connect.client.HealthConnectClient
 import androidx.health.connect.client.PermissionController
 import androidx.health.connect.client.records.MealType
@@ -44,7 +56,13 @@ import java.security.MessageDigest
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
+import java.util.Locale
+import kotlin.math.max
 
+/**
+ * The iDroid: camera feed behind a hologram, with three tabs (SCAN, LOG, CONFIG), a description
+ * line and a prompt bar whose buttons always match what is on screen.
+ */
 class MainActivity : AppCompatActivity() {
 
     companion object {
@@ -53,30 +71,81 @@ class MainActivity : AppCompatActivity() {
 
         // SHA-256 of an API key that shipped as a default in early builds; wiped from prefs on launch
         private const val LEGACY_KEY_SHA256 = "710e5cb7f10d74a9c854b2dd1aae515a0ec3cfd2ffa7b97f9d3da3821cdc63ec"
+
+        private const val TAB_SCAN = 0
+        private const val TAB_LOG = 1
+        private const val TAB_CONFIG = 2
+
+        private const val CUSTOM_MODEL = "__custom__"
+        private const val PREFS = "KazuhiraPrefs"
     }
 
+    private enum class PromptKind { PRIMARY, NORMAL, ALERT }
+
+    private class Prompt(
+        val label: String,
+        val kind: PromptKind = PromptKind.NORMAL,
+        val enabled: Boolean = true,
+        val shutterGlyph: Boolean = false,
+        val action: () -> Unit
+    )
+
+    private class Choice(val id: String, val label: String, val hint: String)
+
+    // ---- Views ----
     private lateinit var cameraPreviewView: PreviewView
-    private lateinit var statusText: TextView
-    private lateinit var tvModelSubtitle: TextView
-    private lateinit var progressBar: ProgressBar
-    private lateinit var btnTakePhoto: Button
-    private lateinit var tabBar: IdroidTabBar
-    private lateinit var listViewHistory: ListView
-    private lateinit var tvTodayCalories: TextView
-    private lateinit var tvTodayCount: TextView
-    private lateinit var tvTodayProtein: TextView
-    private lateinit var tvTodayCarbs: TextView
-    private lateinit var tvTodayFat: TextView
-    private lateinit var tvOpticalStatus: TextView
-    private lateinit var tvPendingSync: TextView
-    private lateinit var layoutPendingSync: View
-    private lateinit var tvHudRations: TextView
-    private lateinit var tvHudAvg: TextView
     private lateinit var overlayView: IdroidOverlayView
+    private lateinit var hud: LinearLayout
+    private lateinit var bootBeam: View
+    private lateinit var tvOpticalStatus: TextView
+    private lateinit var tabBar: IdroidTabBar
+    private lateinit var panels: List<View>
+    private lateinit var reticle: IdroidReticleView
+    private lateinit var tvTodayCount: TextView
+    private lateinit var tvTodayCalories: TextView
+    private lateinit var tvTodayMacros: TextView
+    private lateinit var listViewHistory: ListView
+    private lateinit var tvLogEmpty: TextView
+    private lateinit var progressBar: ProgressBar
+    private lateinit var statusText: TextView
+    private lateinit var promptBar: LinearLayout
+    private lateinit var promptButtons: List<TextView>
+
+    // CONFIG panel
+    private lateinit var optProvider: View
+    private lateinit var optModel: View
+    private lateinit var optApiKey: View
+    private lateinit var optHealthConnect: View
+    private lateinit var optSamsung: View
+    private lateinit var layoutProviderChoices: LinearLayout
+    private lateinit var layoutModelChoices: View
+    private lateinit var layoutModelList: LinearLayout
+    private lateinit var layoutApiKey: View
+    private lateinit var layoutSamsungHelp: View
+    private lateinit var tvProviderValue: TextView
+    private lateinit var tvModelValue: TextView
+    private lateinit var tvApiKeyValue: TextView
+    private lateinit var tvLastScanValue: TextView
+    private lateinit var tvHcValue: TextView
+    private lateinit var etCustomModel: EditText
+    private lateinit var etApiKey: EditText
+
+    // ---- State ----
+    private var currentTab = TAB_SCAN
+    private var analysing = false
+    private var deleteArmedFor: String? = null
+    private var pendingCount = 0
     private var shownTodayKcal = 0.0
     private var kcalAnimator: ValueAnimator? = null
-    private lateinit var parallaxManager: IdroidParallaxManager
+    private var panelFlicker: ObjectAnimator? = null
+    private var promptSignature = ""
+    private var openOption: View? = null
+    private var draftProvider = "gemini"
+    private var draftModel = GeminiVisionService.DEFAULT_GEMINI_MODEL
+    private var draftKey = ""
+    private var customModelChosen = false
 
+    private lateinit var parallaxManager: IdroidParallaxManager
     private lateinit var localRepo: LocalMealRepository
     private lateinit var hcSync: HealthConnectSync
     private lateinit var logAdapter: RationLogAdapter
@@ -85,126 +154,130 @@ class MainActivity : AppCompatActivity() {
     private var tempPhotoUri: Uri? = null
     private var imageCapture: ImageCapture? = null
 
-    // Launchers
     private lateinit var cameraLauncher: ActivityResultLauncher<Uri>
     private lateinit var galleryLauncher: ActivityResultLauncher<String>
     private lateinit var requestPermissionsLauncher: ActivityResultLauncher<Set<String>>
     private lateinit var requestCameraPermissionLauncher: ActivityResultLauncher<String>
 
+    private val prefs by lazy { getSharedPreferences(PREFS, MODE_PRIVATE) }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_main)
-        enterFullScreen()
 
         localRepo = LocalMealRepository(this)
         hcSync = HealthConnectSync(this)
         initDefaultPrefs()
+        bindViews()
+        enterFullScreen()
 
-        cameraPreviewView = findViewById(R.id.cameraPreviewView)
-        // TextureView-backed preview so the feed can be colour graded like the iDroid projection
         cameraPreviewView.implementationMode = PreviewView.ImplementationMode.COMPATIBLE
         IdroidOverlayView.applyHoloColorGrade(cameraPreviewView)
-        overlayView = findViewById(R.id.idroidOverlayView)
-        statusText = findViewById(R.id.statusText)
-        tvModelSubtitle = findViewById(R.id.tvModelSubtitle)
-        progressBar = findViewById(R.id.progressBar)
-        btnTakePhoto = findViewById(R.id.btnTakePhoto)
-        tabBar = findViewById(R.id.tabBar)
-        listViewHistory = findViewById(R.id.listViewHistory)
-        findViewById<TextView>(R.id.tvColTime).layoutParams.width = RationFormat.timeColumnWidthPx(this)
-        tvTodayCalories = findViewById(R.id.tvTodayCalories)
-        tvTodayCount = findViewById(R.id.tvTodayCount)
-        tvTodayProtein = findViewById(R.id.tvTodayProtein)
-        tvTodayCarbs = findViewById(R.id.tvTodayCarbs)
-        tvTodayFat = findViewById(R.id.tvTodayFat)
-        tvOpticalStatus = findViewById(R.id.tvOpticalStatus)
-        tvPendingSync = findViewById(R.id.tvPendingSync)
-        layoutPendingSync = findViewById(R.id.layoutPendingSync)
-        tvHudRations = findViewById(R.id.tvHudRations)
-        tvHudAvg = findViewById(R.id.tvHudAvg)
 
         parallaxManager = IdroidParallaxManager(this)
         // The whole HUD tilts together over the fixed camera feed and hologram overlay
-        parallaxManager.registerView(findViewById(R.id.layoutIdroidUi), translationDp = 8f, rotationDeg = 2.5f)
+        parallaxManager.registerView(hud, translationDp = 8f, rotationDeg = 2.5f)
 
-        updateModelSubtitle()
+        findViewById<TextView>(R.id.tvAppTitle).text = "Kazuhira Sync ${BuildConfig.VERSION_NAME}"
 
-        // Health Connect Permissions Contract
-        val requestPermissionActivityContract = PermissionController.createRequestPermissionResultContract()
-        requestPermissionsLauncher = registerForActivityResult(requestPermissionActivityContract) { granted ->
-            healthPermissionResult?.complete(granted)
-            healthPermissionResult = null
-        }
+        registerLaunchers()
 
-        // Camera Permission Launcher for always-on optical feed
-        requestCameraPermissionLauncher = registerForActivityResult(ActivityResultContracts.RequestPermission()) { isGranted ->
-            if (isGranted) {
-                startCamera()
-            } else {
-                tvOpticalStatus.text = "OPTICS // STANDBY"
-                statusText.text = "Optical feed standby (camera permission denied). Tap SCAN to retry."
-            }
-        }
-
-        // Fallback System Camera Launcher
-        cameraLauncher = registerForActivityResult(ActivityResultContracts.TakePicture()) { success ->
-            if (success && tempPhotoUri != null) {
-                processFoodImage(tempPhotoUri!!)
-            } else {
-                statusText.text = "Camera photo capture cancelled."
-            }
-        }
-
-        // Gallery Launcher
-        galleryLauncher = registerForActivityResult(ActivityResultContracts.GetContent()) { uri: Uri? ->
-            tabBar.activeIndex = 1
-            if (uri != null) {
-                processFoodImage(uri)
-            }
-        }
-
-        // Check & request camera permission on startup to start always-on background feed
         if (ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) {
             startCamera()
         } else {
             requestCameraPermissionLauncher.launch(Manifest.permission.CAMERA)
         }
 
-        btnTakePhoto.setOnClickListener {
-            it.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
-            if (ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) {
-                requestCameraPermissionLauncher.launch(Manifest.permission.CAMERA)
-            } else if (imageCapture != null) {
-                captureLiveTargetPhoto()
-            } else {
-                launchCamera()
-            }
-        }
-
-        // Tab strip: INTEL FILE | RATIONS (this screen) | CONFIG
-        tabBar.onTabClick = { index ->
-            when (index) {
-                // Disabled with the capture row while a scan is being captured or analysed
-                0 -> if (btnTakePhoto.isEnabled) {
-                    tabBar.activeIndex = 0
-                    galleryLauncher.launch("image/*")
-                }
-                2 -> showSettingsDialog()
-            }
-        }
+        tabBar.onTabClick = { switchTab(it) }
 
         logAdapter = RationLogAdapter(this)
         listViewHistory.adapter = logAdapter
         listViewHistory.setOnItemClickListener { _, _, position, _ ->
-            (logAdapter.getItem(position) as? LogRow.Meal)?.let { showMealActions(it.record) }
+            val record = (logAdapter.getItem(position) as? LogRow.Meal)?.record ?: return@setOnItemClickListener
+            toggleSelection(record, position)
         }
-        layoutPendingSync.setOnClickListener { syncPending(interactive = true) }
+
+        promptButtons.forEach { button ->
+            ViewCompat.setAccessibilityDelegate(button, object : AccessibilityDelegateCompat() {
+                override fun onInitializeAccessibilityNodeInfo(host: View, info: AccessibilityNodeInfoCompat) {
+                    super.onInitializeAccessibilityNodeInfo(host, info)
+                    info.className = android.widget.Button::class.java.name
+                }
+            })
+        }
+
+        setupConfigPanel()
+        registerBackHandling()
 
         refreshHistoryList()
-        if (savedInstanceState == null) playBootSequence()
+        statusText.text = scanDescription()
+        if (savedInstanceState == null) playBootSequence() else reticle.lockIn()
 
-        // Handle incoming intent if shared from Gallery/Camera app or launched via Quick Settings / shortcut
         handleIncomingIntent(intent)
+    }
+
+    private fun bindViews() {
+        cameraPreviewView = findViewById(R.id.cameraPreviewView)
+        overlayView = findViewById(R.id.idroidOverlayView)
+        hud = findViewById(R.id.layoutIdroidUi)
+        bootBeam = findViewById(R.id.bootBeam)
+        tvOpticalStatus = findViewById(R.id.tvOpticalStatus)
+        tabBar = findViewById(R.id.tabBar)
+        panels = listOf(findViewById(R.id.panelScan), findViewById(R.id.panelLog), findViewById(R.id.panelConfig))
+        reticle = findViewById(R.id.reticleView)
+        tvTodayCount = findViewById(R.id.tvTodayCount)
+        tvTodayCalories = findViewById(R.id.tvTodayCalories)
+        tvTodayMacros = findViewById(R.id.tvTodayMacros)
+        listViewHistory = findViewById(R.id.listViewHistory)
+        tvLogEmpty = findViewById(R.id.tvLogEmpty)
+        progressBar = findViewById(R.id.progressBar)
+        statusText = findViewById(R.id.statusText)
+        promptBar = findViewById(R.id.promptBar)
+        promptButtons = listOf(findViewById(R.id.btnPromptA), findViewById(R.id.btnPromptB), findViewById(R.id.btnPromptC))
+
+        optProvider = findViewById(R.id.optProvider)
+        optModel = findViewById(R.id.optModel)
+        optApiKey = findViewById(R.id.optApiKey)
+        optHealthConnect = findViewById(R.id.optHealthConnect)
+        optSamsung = findViewById(R.id.optSamsung)
+        layoutProviderChoices = findViewById(R.id.layoutProviderChoices)
+        layoutModelChoices = findViewById(R.id.layoutModelChoices)
+        layoutModelList = findViewById(R.id.layoutModelList)
+        layoutApiKey = findViewById(R.id.layoutApiKey)
+        layoutSamsungHelp = findViewById(R.id.layoutSamsungHelp)
+        tvProviderValue = findViewById(R.id.tvProviderValue)
+        tvModelValue = findViewById(R.id.tvModelValue)
+        tvApiKeyValue = findViewById(R.id.tvApiKeyValue)
+        tvLastScanValue = findViewById(R.id.tvLastScanValue)
+        tvHcValue = findViewById(R.id.tvHcValue)
+        etCustomModel = findViewById(R.id.etCustomModel)
+        etApiKey = findViewById(R.id.etApiKey)
+    }
+
+    private fun registerLaunchers() {
+        requestPermissionsLauncher = registerForActivityResult(PermissionController.createRequestPermissionResultContract()) { granted ->
+            healthPermissionResult?.complete(granted)
+            healthPermissionResult = null
+        }
+
+        requestCameraPermissionLauncher = registerForActivityResult(ActivityResultContracts.RequestPermission()) { isGranted ->
+            if (isGranted) {
+                startCamera()
+            } else {
+                tvOpticalStatus.text = "Optics standby"
+                if (currentTab == TAB_SCAN) statusText.text = "Camera access is off. Capture again to allow it, or import a photo."
+            }
+        }
+
+        // Fallback when the in-app camera is unavailable: the system camera app
+        cameraLauncher = registerForActivityResult(ActivityResultContracts.TakePicture()) { success ->
+            val uri = tempPhotoUri
+            if (success && uri != null) processFoodImage(uri) else statusText.text = "Photo capture cancelled."
+        }
+
+        galleryLauncher = registerForActivityResult(ActivityResultContracts.GetContent()) { uri: Uri? ->
+            if (uri != null) processFoodImage(uri)
+        }
     }
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
@@ -214,24 +287,24 @@ class MainActivity : AppCompatActivity() {
     }
 
     /**
-     * Camera feed and hologram fill the whole display; only the HUD layer is inset, and only by
-     * the camera cutout, so the header never sits under the punch hole.
+     * Camera feed and hologram fill the whole display. Only the HUD is inset: by the camera cutout,
+     * and by the keyboard while a CONFIG field is being typed in, so the prompt bar stays reachable.
      */
     private fun enterFullScreen() {
         WindowCompat.setDecorFitsSystemWindows(window, false)
         window.hideSystemBars()
-        val hud = findViewById<View>(R.id.layoutIdroidUi)
         val baseTop = hud.paddingTop
         val baseBottom = hud.paddingBottom
         val baseLeft = hud.paddingLeft
         val baseRight = hud.paddingRight
         ViewCompat.setOnApplyWindowInsetsListener(hud) { v, insets ->
             val cutout = insets.getInsets(WindowInsetsCompat.Type.displayCutout())
+            val ime = insets.getInsets(WindowInsetsCompat.Type.ime())
             v.updatePadding(
                 left = baseLeft + cutout.left,
                 top = baseTop + cutout.top,
                 right = baseRight + cutout.right,
-                bottom = baseBottom + cutout.bottom
+                bottom = baseBottom + max(cutout.bottom, ime.bottom)
             )
             insets
         }
@@ -255,186 +328,360 @@ class MainActivity : AppCompatActivity() {
         handleIncomingIntent(intent)
     }
 
+    // ===================== Tabs, prompts and motion =====================
+
+    private fun switchTab(index: Int) {
+        if (index == currentTab) return
+        val from = panels[currentTab]
+        val to = panels[index]
+        currentTab = index
+        tabBar.activeIndex = index
+        deleteArmedFor = null
+        hideKeyboard()
+
+        statusText.text = when (index) {
+            TAB_SCAN -> scanDescription()
+            TAB_LOG -> logDescription()
+            else -> {
+                if (!configDirty()) loadConfigDraft()
+                renderConfig()
+                renderHealthConnectStatus()
+                "Choose how Kaz reads your meals and where rations are sent."
+            }
+        }
+        if (index == TAB_SCAN) reticle.lockIn()
+        refreshPrompts()
+        showPanel(from, to)
+    }
+
+    /** The current panel collapses to a line and the next one unfolds from the centre, with a flicker. */
+    private fun showPanel(from: View, to: View) {
+        panelFlicker?.cancel()
+        panels.forEach { panel ->
+            panel.animate().cancel()
+            panel.scaleY = 1f
+            panel.alpha = 1f
+            if (panel !== from && panel !== to) panel.visibility = View.GONE
+        }
+        if (!ValueAnimator.areAnimatorsEnabled()) {
+            from.visibility = View.GONE
+            to.visibility = View.VISIBLE
+            return
+        }
+        from.visibility = View.VISIBLE
+        from.animate()
+            .scaleY(0.02f).alpha(0f)
+            .setStartDelay(0).setDuration(110)
+            .setInterpolator(AccelerateInterpolator())
+            .withEndAction {
+                from.visibility = View.GONE
+                from.scaleY = 1f
+                from.alpha = 1f
+            }
+            .start()
+        to.visibility = View.VISIBLE
+        to.scaleY = 0.02f
+        to.alpha = 0f
+        to.animate()
+            .scaleY(1f)
+            .setStartDelay(100).setDuration(240)
+            .setInterpolator(DecelerateInterpolator(1.6f))
+            .start()
+        panelFlicker = ObjectAnimator.ofFloat(to, View.ALPHA, 0f, 1f, 0.5f, 1f).apply {
+            startDelay = 100
+            duration = 260
+            start()
+        }
+    }
+
+    /**
+     * Power-on: a projector beam draws across the screen, then the HUD unfolds out of it with a
+     * flicker and the reticle locks onto the plate. Skipped when system animations are off.
+     */
+    private fun playBootSequence() {
+        if (!ValueAnimator.areAnimatorsEnabled()) {
+            reticle.lockIn()
+            return
+        }
+        hud.alpha = 0f
+        hud.scaleY = 0.01f
+        bootBeam.alpha = 1f
+        bootBeam.scaleX = 0f
+        bootBeam.animate()
+            .scaleX(1f)
+            .setDuration(280)
+            .setInterpolator(DecelerateInterpolator(2f))
+            .withEndAction {
+                hud.animate().scaleY(1f).setDuration(380).setInterpolator(DecelerateInterpolator(1.6f)).start()
+                ObjectAnimator.ofFloat(hud, View.ALPHA, 0f, 1f, 0.55f, 1f, 0.8f, 1f).setDuration(440).start()
+                bootBeam.animate().alpha(0f).setStartDelay(140).setDuration(320).start()
+                hud.postDelayed({ reticle.lockIn() }, 300)
+            }
+            .start()
+    }
+
+    private fun setPrompts(vararg prompts: Prompt) {
+        val signature = prompts.joinToString("|") { "${it.label}:${it.kind}:${it.enabled}" }
+        promptButtons.forEachIndexed { i, button ->
+            val prompt = prompts.getOrNull(i)
+            if (prompt == null) {
+                button.visibility = View.GONE
+                button.setOnClickListener(null)
+                return@forEachIndexed
+            }
+            button.visibility = View.VISIBLE
+            button.text = prompt.label
+            button.isEnabled = prompt.enabled
+            button.setBackgroundResource(
+                when (prompt.kind) {
+                    PromptKind.PRIMARY -> R.drawable.bg_prompt_primary
+                    PromptKind.ALERT -> R.drawable.bg_prompt_alert
+                    PromptKind.NORMAL -> R.drawable.bg_prompt
+                }
+            )
+            button.setTextColor(
+                ContextCompat.getColorStateList(
+                    this,
+                    when (prompt.kind) {
+                        PromptKind.PRIMARY -> R.color.idroid_prompt_primary_text
+                        PromptKind.ALERT -> R.color.idroid_warn
+                        PromptKind.NORMAL -> R.color.idroid_prompt_text
+                    }
+                )
+            )
+            val glyph = if (prompt.shutterGlyph) ContextCompat.getDrawable(this, R.drawable.ic_prompt_capture) else null
+            button.setCompoundDrawablesRelativeWithIntrinsicBounds(glyph, null, null, null)
+            TextViewCompat.setCompoundDrawableTintList(button, button.textColors)
+            (button.layoutParams as LinearLayout.LayoutParams).apply {
+                weight = if (prompt.kind == PromptKind.PRIMARY && prompts.size > 1) 1.6f else 1f
+                marginStart = if (i == 0) 0 else (6 * resources.displayMetrics.density).toInt()
+            }
+            button.setOnClickListener {
+                it.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+                prompt.action()
+            }
+        }
+        promptBar.requestLayout()
+        // New prompts blink in, the way iDroid button hints refresh when the context changes
+        if (signature != promptSignature && promptSignature.isNotEmpty() && ValueAnimator.areAnimatorsEnabled()) {
+            ObjectAnimator.ofFloat(promptBar, View.ALPHA, 0.25f, 1f, 0.7f, 1f).setDuration(200).start()
+        }
+        promptSignature = signature
+    }
+
+    private fun refreshPrompts() {
+        when (currentTab) {
+            TAB_SCAN -> setPrompts(
+                Prompt(if (analysing) "Analysing" else "Capture", PromptKind.PRIMARY, enabled = !analysing, shutterGlyph = true) { onCapture() },
+                Prompt("Import photo", enabled = !analysing) { galleryLauncher.launch("image/*") }
+            )
+            TAB_LOG -> {
+                val selected = logAdapter.selectedRecord()
+                if (selected == null) {
+                    if (pendingCount > 0) {
+                        setPrompts(
+                            Prompt("Sync $pendingCount to Health Connect", PromptKind.ALERT) { syncPending(interactive = true) },
+                            Prompt("Scan a meal") { switchTab(TAB_SCAN) }
+                        )
+                    } else {
+                        setPrompts(Prompt("Scan a meal", PromptKind.PRIMARY, shutterGlyph = true) { switchTab(TAB_SCAN) })
+                    }
+                } else {
+                    val pending = !selected.syncedToHealthConnect && selected.hcLinked
+                    val armed = deleteArmedFor == selected.id
+                    setPrompts(
+                        Prompt("Edit") { editMeal(selected) },
+                        if (pending) Prompt("Sync now", PromptKind.ALERT) { syncPending(interactive = true) }
+                        else Prompt("Log again") { relogMeal(selected) },
+                        Prompt(if (armed) "Confirm delete" else "Delete", if (armed) PromptKind.ALERT else PromptKind.NORMAL) { onDelete(selected) }
+                    )
+                }
+            }
+            TAB_CONFIG -> if (configDirty()) {
+                setPrompts(
+                    Prompt("Save changes", PromptKind.PRIMARY) { saveConfig() },
+                    Prompt("Discard") { discardConfig() }
+                )
+            } else {
+                setPrompts(Prompt("Scan a meal") { switchTab(TAB_SCAN) })
+            }
+        }
+    }
+
+    private fun scanDescription(): String = when {
+        analysing -> "Kaz is reading the meal."
+        imageCapture != null -> "Optics live. Frame the meal and capture."
+        else -> "Capture opens the camera, or import a photo from the gallery."
+    }
+
+    private fun logDescription(): String {
+        val selected = logAdapter.selectedRecord()
+        return when {
+            selected != null -> "${selected.mealName}, logged ${RationFormat.loggedPhrase(this, selected.instant.atZone(ZoneId.systemDefault()))}."
+            logAdapter.mealCount == 0 -> "Nothing logged yet."
+            pendingCount > 0 -> "$pendingCount change${if (pendingCount == 1) " is" else "s are"} not in Health Connect yet."
+            else -> "Tap a ration to see its macros and notes."
+        }
+    }
+
+    private fun registerBackHandling() {
+        onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
+            override fun handleOnBackPressed() {
+                when {
+                    currentTab == TAB_CONFIG && openOption != null -> collapseOption()
+                    currentTab == TAB_LOG && logAdapter.selectedId != null -> {
+                        deleteArmedFor = null
+                        logAdapter.select(null)
+                        statusText.text = logDescription()
+                        refreshPrompts()
+                    }
+                    currentTab != TAB_SCAN -> switchTab(TAB_SCAN)
+                    else -> {
+                        isEnabled = false
+                        onBackPressedDispatcher.onBackPressed()
+                        isEnabled = true
+                    }
+                }
+            }
+        })
+    }
+
+    // ===================== SCAN =====================
+
+    private fun onCapture() {
+        when {
+            ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED ->
+                requestCameraPermissionLauncher.launch(Manifest.permission.CAMERA)
+            imageCapture != null -> captureLiveTargetPhoto()
+            else -> launchCamera()
+        }
+    }
+
     private fun startCamera() {
         lifecycleScope.launch {
             try {
                 val cameraProvider = ProcessCameraProvider.getInstance(this@MainActivity).await()
-
                 val preview = Preview.Builder().build().also {
                     it.setSurfaceProvider(cameraPreviewView.surfaceProvider)
                 }
-
-                // The scan is uploaded at 1024 px anyway; capturing at full sensor resolution
+                // The scan is uploaded at 768 px anyway; capturing at full sensor resolution
                 // (up to 50+ MP) only makes the shot, the file write and the decode slower
                 imageCapture = ImageCapture.Builder()
                     .setCaptureMode(ImageCapture.CAPTURE_MODE_MINIMIZE_LATENCY)
                     .setResolutionSelector(
                         ResolutionSelector.Builder()
                             .setResolutionStrategy(
-                                ResolutionStrategy(
-                                    Size(1280, 960),
-                                    ResolutionStrategy.FALLBACK_RULE_CLOSEST_HIGHER_THEN_LOWER
-                                )
+                                ResolutionStrategy(Size(1280, 960), ResolutionStrategy.FALLBACK_RULE_CLOSEST_HIGHER_THEN_LOWER)
                             )
                             .build()
                     )
                     .build()
 
-                val cameraSelector = CameraSelector.DEFAULT_BACK_CAMERA
-
                 cameraProvider.unbindAll()
-                cameraProvider.bindToLifecycle(
-                    this@MainActivity,
-                    cameraSelector,
-                    preview,
-                    imageCapture
-                )
-                tvOpticalStatus.text = "OPTICS // ACTIVE"
-                statusText.text = "Optical feed online. Ready for target acquisition."
+                cameraProvider.bindToLifecycle(this@MainActivity, CameraSelector.DEFAULT_BACK_CAMERA, preview, imageCapture)
+                tvOpticalStatus.text = "Optics live"
+                if (currentTab == TAB_SCAN && !analysing) statusText.text = scanDescription()
             } catch (e: Exception) {
-                tvOpticalStatus.text = "OPTICS // OFFLINE"
-                statusText.text = "Optical sensor error: ${e.message}"
+                imageCapture = null
+                tvOpticalStatus.text = "Optics offline"
+                if (currentTab == TAB_SCAN) statusText.text = "The camera could not start (${e.message}). Capture opens the camera app instead."
             }
         }
     }
 
     private fun captureLiveTargetPhoto() {
-        val capture = imageCapture ?: run {
-            launchCamera()
-            return
-        }
-
+        val capture = imageCapture ?: return launchCamera()
         val photoFile = File(cacheDir, "food_photo_${System.currentTimeMillis()}.jpg")
         val outputOptions = ImageCapture.OutputFileOptions.Builder(photoFile).build()
 
-        statusText.text = "Acquiring target scan..."
+        statusText.text = "Capturing."
         overlayView.flash()
-        progressBar.visibility = View.VISIBLE
-        btnTakePhoto.isEnabled = false
+        setAnalysing(true)
 
         capture.takePicture(
             outputOptions,
             ContextCompat.getMainExecutor(this),
             object : ImageCapture.OnImageSavedCallback {
                 override fun onImageSaved(outputFileResults: ImageCapture.OutputFileResults) {
-                    btnTakePhoto.isEnabled = true
-                    val savedUri = Uri.fromFile(photoFile)
-                    processFoodImage(savedUri)
+                    setAnalysing(false)
+                    processFoodImage(Uri.fromFile(photoFile))
                 }
 
                 override fun onError(exception: ImageCaptureException) {
-                    btnTakePhoto.isEnabled = true
-                    progressBar.visibility = View.GONE
-                    statusText.text = "Capture error: ${exception.message}. Fallback to camera..."
+                    setAnalysing(false)
+                    statusText.text = "Capture failed (${exception.message}). Opening the camera app."
                     launchCamera()
                 }
             }
         )
     }
 
-
-    private fun initDefaultPrefs() {
-        val prefs = getSharedPreferences("KazuhiraPrefs", MODE_PRIVATE)
-        val editor = prefs.edit()
-
-        // Clean up any legacy hardcoded key
-        val legacyKey = prefs.getString("GEMINI_API_KEY", null) ?: prefs.getString("API_KEY", null)
-        if (legacyKey != null && sha256(legacyKey) == LEGACY_KEY_SHA256) {
-            editor.putString("API_KEY", "").putString("GEMINI_API_KEY", "")
+    private fun launchCamera() {
+        try {
+            val photoFile = File(cacheDir, "food_photo_${System.currentTimeMillis()}.jpg")
+            val uri = FileProvider.getUriForFile(this, "com.kazuhira.hcsync.fileprovider", photoFile)
+            tempPhotoUri = uri
+            cameraLauncher.launch(uri)
+        } catch (e: Exception) {
+            Toast.makeText(this, "The camera app could not open: ${e.message}", Toast.LENGTH_SHORT).show()
         }
-
-        if (!prefs.contains("AI_PROVIDER")) {
-            editor.putString("AI_PROVIDER", "gemini")
-        }
-        if (!prefs.contains("API_KEY") && !prefs.contains("GEMINI_API_KEY")) {
-            editor.putString("API_KEY", "")
-        }
-        if (!prefs.contains("MODEL_NAME")) {
-            val legacyModel = prefs.getString("GEMINI_MODEL", "gemini-3.8-flash") ?: "gemini-3.8-flash"
-            editor.putString("MODEL_NAME", legacyModel)
-        }
-        editor.apply()
     }
 
-    private fun sha256(value: String): String =
-        MessageDigest.getInstance("SHA-256").digest(value.toByteArray()).joinToString("") { "%02x".format(it) }
-
-    private fun updateModelSubtitle() {
-        val prefs = getSharedPreferences("KazuhiraPrefs", MODE_PRIVATE)
-        val provider = prefs.getString("AI_PROVIDER", "gemini") ?: "gemini"
-        val currentModel = prefs.getString("MODEL_NAME", prefs.getString("GEMINI_MODEL", "gemini-3.8-flash")) ?: "gemini-3.8-flash"
-        val provTag = if (provider.equals("openrouter", ignoreCase = true)) "OPENROUTER" else "GEMINI"
-        findViewById<TextView>(R.id.tvAppTitle)?.text = "KAZUHIRA SYNC VER ${BuildConfig.VERSION_NAME}"
-        tvModelSubtitle.text = "$provTag // ${currentModel.uppercase()}"
+    private fun setAnalysing(value: Boolean) {
+        analysing = value
+        progressBar.visibility = if (value) View.VISIBLE else View.INVISIBLE
+        overlayView.scanning = value
+        reticle.scanning = value
+        reticle.caption = if (value) "Hold on, Kaz is reading the meal" else "Fill the frame with the plate"
+        refreshPrompts()
     }
 
     private fun handleIncomingIntent(intent: Intent?) {
         if (intent == null) return
-        val action = intent.action
-        val type = intent.type
-
-        if (ACTION_QUICK_SCAN == action || intent.getBooleanExtra(EXTRA_QUICK_SCAN, false)) {
-            statusText.text = "Tactical Quick Scan: Optical sensor ready. Aim at ration."
+        if (ACTION_QUICK_SCAN == intent.action || intent.getBooleanExtra(EXTRA_QUICK_SCAN, false)) {
+            switchTab(TAB_SCAN)
+            reticle.lockIn()
+            statusText.text = "Quick scan. Aim at the meal and capture."
             if (ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) {
                 requestCameraPermissionLauncher.launch(Manifest.permission.CAMERA)
             }
-            btnTakePhoto.animate()
-                .scaleX(1.04f).scaleY(1.04f)
-                .setDuration(180)
-                .withEndAction {
-                    btnTakePhoto.animate().scaleX(1.0f).scaleY(1.0f).setDuration(180).start()
-                }.start()
-        } else if (Intent.ACTION_SEND == action && type != null && type.startsWith("image/")) {
+        } else if (Intent.ACTION_SEND == intent.action && intent.type?.startsWith("image/") == true) {
+            @Suppress("DEPRECATION")
             val imageUri = intent.getParcelableExtra<Uri>(Intent.EXTRA_STREAM)
-            if (imageUri != null) {
-                statusText.text = "Processing shared intel image..."
-                processFoodImage(imageUri)
-            }
-        }
-    }
-
-    private fun launchCamera() {
-        try {
-            val photoFile = File(cacheDir, "food_photo_${System.currentTimeMillis()}.jpg")
-            tempPhotoUri = FileProvider.getUriForFile(
-                this,
-                "com.kazuhira.hcsync.fileprovider",
-                photoFile
-            )
-            cameraLauncher.launch(tempPhotoUri!!)
-        } catch (e: Exception) {
-            Toast.makeText(this, "Error launching camera: ${e.message}", Toast.LENGTH_SHORT).show()
+            if (imageUri != null) processFoodImage(imageUri)
         }
     }
 
     private fun processFoodImage(imageUri: Uri) {
-        val prefs = getSharedPreferences("KazuhiraPrefs", MODE_PRIVATE)
-        val provider = prefs.getString("AI_PROVIDER", "gemini") ?: "gemini"
-        val apiKey = prefs.getString("API_KEY", prefs.getString("GEMINI_API_KEY", "")) ?: ""
-        val modelName = prefs.getString("MODEL_NAME", prefs.getString("GEMINI_MODEL", "gemini-3.8-flash")) ?: "gemini-3.8-flash"
+        val provider = savedProvider()
+        val apiKey = savedKey()
+        val modelName = savedModel()
 
         if (apiKey.isBlank()) {
-            val providerName = if (provider.equals("openrouter", ignoreCase = true)) "OpenRouter" else "Google AI (Gemini)"
-            Toast.makeText(this, "Please configure your $providerName API key in Settings first", Toast.LENGTH_LONG).show()
-            showSettingsDialog()
+            switchTab(TAB_CONFIG)
+            expandOption(optApiKey, layoutApiKey)
+            statusText.text = "Add your ${providerName(provider)} API key, save, then capture again."
             return
         }
 
-        statusText.text = "Kazuhira is analyzing target intel ($modelName)..."
-        progressBar.visibility = View.VISIBLE
-        overlayView.scanning = true
-        btnTakePhoto.isEnabled = false
+        switchTab(TAB_SCAN)
+        setAnalysing(true)
+        statusText.text = "Kaz is reading the meal with $modelName."
 
         val visionService = GeminiVisionService(this, apiKey, modelName, provider)
         lifecycleScope.launch {
             val result = visionService.analyzeFoodImage(imageUri)
-
-            progressBar.visibility = View.GONE
-            overlayView.scanning = false
-            btnTakePhoto.isEnabled = true
+            setAnalysing(false)
 
             result.onSuccess { estimation ->
-                statusText.text = "Target analysis complete. Confirm data below."
+                val answeredBy = estimation.model.ifBlank { modelName }
+                prefs.edit()
+                    .putLong("LAST_SCAN_MS", estimation.elapsedMs)
+                    .putString("LAST_SCAN_MODEL", answeredBy)
+                    .apply()
+                val seconds = String.format(Locale.US, "%.1f", estimation.elapsedMs / 1000.0)
+                val fallback = if (!answeredBy.endsWith(modelName)) " ($modelName did not answer)" else ""
+                statusText.text = "Read in $seconds s by $answeredBy$fallback. Check the values and log."
                 showNewMealDialog(imageUri, estimation, visionService)
             }.onFailure { exception ->
                 val errorMsg = describeAnalysisError(exception)
@@ -444,19 +691,50 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun describeAnalysisError(exception: Throwable): String = when {
-        exception is java.net.UnknownHostException ||
-        exception.message?.contains("Unable to resolve host", ignoreCase = true) == true ||
-        exception.message?.contains("Comms offline", ignoreCase = true) == true ->
-            "Tactical link offline: Check Wi-Fi or mobile data connection."
-        exception.message?.contains("API key not valid", ignoreCase = true) == true ||
-        exception.message?.contains("403") == true ->
-            "Invalid API Key: Check Settings."
-        else ->
-            "Intel extraction error: ${exception.localizedMessage ?: "Unknown error"}"
+    private fun describeAnalysisError(exception: Throwable): String {
+        val message = exception.message.orEmpty()
+        return when {
+            exception is java.net.UnknownHostException ||
+                message.contains("Unable to resolve host", ignoreCase = true) ||
+                message.contains("Comms offline", ignoreCase = true) ->
+                "No connection. Check Wi-Fi or mobile data and capture again."
+            message.contains("API key not valid", ignoreCase = true) || message.contains("403") ->
+                "The API key was rejected. Check it on the Config tab."
+            message.contains("429") ->
+                "The model's free-tier limit is used up for now. Wait a minute or pick another model on the Config tab."
+            message.contains("Comms timeout", ignoreCase = true) ->
+                "Every model took too long to answer. Try again, or pick gemini-3.5-flash-lite on the Config tab."
+            else -> "Analysis failed: ${exception.localizedMessage ?: "unknown error"}"
+        }
     }
 
-    // ===================== Ration editing =====================
+    // ===================== LOG =====================
+
+    private fun toggleSelection(record: LocalMealRecord, position: Int) {
+        deleteArmedFor = null
+        if (logAdapter.selectedId == record.id) {
+            logAdapter.select(null)
+        } else {
+            listViewHistory.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+            logAdapter.select(record.id)
+            // Keep the opened detail on screen
+            listViewHistory.post { listViewHistory.smoothScrollToPositionFromTop(position, listViewHistory.height / 5, 220) }
+        }
+        statusText.text = logDescription()
+        refreshPrompts()
+    }
+
+    private fun onDelete(meal: LocalMealRecord) {
+        if (deleteArmedFor != meal.id) {
+            deleteArmedFor = meal.id
+            listViewHistory.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+            statusText.text = "Tap Confirm delete to remove ${meal.mealName}."
+            refreshPrompts()
+            return
+        }
+        deleteArmedFor = null
+        deleteMeal(meal)
+    }
 
     private fun showNewMealDialog(imageUri: Uri, estimation: MealEstimation, visionService: GeminiVisionService) {
         MealEditorDialog(
@@ -468,6 +746,40 @@ class MainActivity : AppCompatActivity() {
             onReanalyze = { hint -> visionService.analyzeFoodImage(imageUri, hint) }
         ) { draft ->
             commitMeal(newRecord(draft))
+        }.show()
+    }
+
+    private fun relogMeal(meal: LocalMealRecord) {
+        MealEditorDialog(
+            activity = this,
+            title = "RESUPPLY RATION",
+            saveLabel = "LOG RATION",
+            initial = MealDraft.fromRecord(meal).copy(mealTime = Instant.now(), mealType = MealType.MEAL_TYPE_UNKNOWN)
+        ) { draft ->
+            commitMeal(newRecord(draft))
+        }.show()
+    }
+
+    private fun editMeal(meal: LocalMealRecord) {
+        MealEditorDialog(
+            activity = this,
+            title = "AMEND RATION INTEL",
+            saveLabel = "UPDATE RATION",
+            initial = MealDraft.fromRecord(meal)
+        ) { draft ->
+            commitMeal(
+                meal.copy(
+                    mealName = draft.mealName,
+                    calories = draft.calories,
+                    proteinG = draft.proteinG,
+                    carbG = draft.carbG,
+                    fatG = draft.fatG,
+                    timestampIso = draft.mealTime.toString(),
+                    mealType = draft.mealType,
+                    // Legacy entries cannot be addressed in Health Connect, so they keep their state
+                    syncedToHealthConnect = if (meal.hcLinked) false else meal.syncedToHealthConnect
+                )
+            )
         }.show()
     }
 
@@ -485,97 +797,15 @@ class MainActivity : AppCompatActivity() {
         hcLinked = true
     )
 
-    private fun showMealActions(meal: LocalMealRecord) {
-        val view = LayoutInflater.from(this).inflate(R.layout.dialog_meal_actions, null)
-        val dialog = AlertDialog.Builder(this).setView(view).create()
-
-        val time = meal.instant.atZone(ZoneId.systemDefault())
-        val mealType = HealthConnectSync.mealTypeLabel(HealthConnectSync.resolveMealType(meal))
-        view.findViewById<TextView>(R.id.tvActionTitle).text = meal.mealName
-        view.findViewById<TextView>(R.id.tvActionMeta).text = "$mealType // ${RationFormat.dayAndClock(this, time)}"
-        view.findViewById<TextView>(R.id.tvActionMacros).text =
-            "${RationFormat.kcal(meal.calories)} KCAL // P ${RationFormat.grams(meal.proteinG)} // " +
-                "C ${RationFormat.grams(meal.carbG)} // F ${RationFormat.grams(meal.fatG)}"
-        view.findViewById<TextView>(R.id.tvActionNotes).apply {
-            text = meal.notes
-            visibility = if (meal.notes.isBlank()) View.GONE else View.VISIBLE
-        }
-        val tvActionSync = view.findViewById<TextView>(R.id.tvActionSync)
-        tvActionSync.text = when {
-            !meal.syncedToHealthConnect -> "◇ PENDING HEALTH CONNECT SYNC"
-            !meal.hcLinked -> "◆ IN HEALTH CONNECT // LOGGED BEFORE v2.2, CHANGES STAY LOCAL"
-            else -> "◆ SYNCED TO HEALTH CONNECT"
-        }
-        if (!meal.syncedToHealthConnect) tvActionSync.setTextColor(ContextCompat.getColor(this, R.color.idroid_warn))
-
-        view.findViewById<Button>(R.id.btnActionRetrySync).apply {
-            visibility = if (meal.syncedToHealthConnect) View.GONE else View.VISIBLE
-            setOnClickListener {
-                dialog.dismiss()
-                syncPending(interactive = true)
-            }
-        }
-        view.findViewById<Button>(R.id.btnActionRelog).setOnClickListener {
-            dialog.dismiss()
-            MealEditorDialog(
-                activity = this,
-                title = "RESUPPLY RATION",
-                saveLabel = "LOG RATION",
-                initial = MealDraft.fromRecord(meal).copy(mealTime = Instant.now(), mealType = MealType.MEAL_TYPE_UNKNOWN)
-            ) { draft ->
-                commitMeal(newRecord(draft))
-            }.show()
-        }
-        view.findViewById<Button>(R.id.btnActionEdit).setOnClickListener {
-            dialog.dismiss()
-            MealEditorDialog(
-                activity = this,
-                title = "AMEND RATION INTEL",
-                saveLabel = "UPDATE RATION",
-                initial = MealDraft.fromRecord(meal)
-            ) { draft ->
-                commitMeal(
-                    meal.copy(
-                        mealName = draft.mealName,
-                        calories = draft.calories,
-                        proteinG = draft.proteinG,
-                        carbG = draft.carbG,
-                        fatG = draft.fatG,
-                        timestampIso = draft.mealTime.toString(),
-                        mealType = draft.mealType,
-                        // Legacy entries cannot be addressed in Health Connect, so they keep their state
-                        syncedToHealthConnect = if (meal.hcLinked) false else meal.syncedToHealthConnect
-                    )
-                )
-            }.show()
-        }
-        view.findViewById<Button>(R.id.btnActionDelete).apply {
-            var armed = false
-            setOnClickListener {
-                // Two-tap confirmation
-                if (!armed) {
-                    armed = true
-                    performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
-                    text = "CONFIRM DELETE"
-                    return@setOnClickListener
-                }
-                dialog.dismiss()
-                deleteMeal(meal)
-            }
-        }
-
-        dialog.showImmersive()
-    }
-
     private fun deleteMeal(meal: LocalMealRecord) {
         localRepo.deleteMeal(meal.id)
+        if (meal.hcLinked) localRepo.addPendingDelete(meal.clientRecordId)
         refreshHistoryList()
         if (!meal.hcLinked) {
-            statusText.text = "Ration removed from log. It was logged before v2.2, so delete it in Samsung Health or Health Connect manually."
+            statusText.text = "Removed ${meal.mealName} from the log. It was logged before v2.2, so delete it in Samsung Health or Health Connect too."
             return
         }
-        localRepo.addPendingDelete(meal.clientRecordId)
-        statusText.text = "Ration ${meal.mealName} removed."
+        statusText.text = "Removed ${meal.mealName}."
         // Only prompt for access if the record may actually exist in Health Connect
         syncPending(interactive = meal.syncedToHealthConnect)
     }
@@ -588,25 +818,25 @@ class MainActivity : AppCompatActivity() {
         logAdapter.highlightId = meal.id
         refreshHistoryList()
         if (!meal.hcLinked) {
-            statusText.text = "Ration updated locally. It was logged before v2.2, so its Health Connect entry is unchanged."
+            statusText.text = "Updated in this app. It was logged before v2.2, so its Health Connect entry is unchanged."
             return
         }
 
-        statusText.text = "Transmitting ration intel to Health Connect..."
+        statusText.text = "Sending ${meal.mealName} to Health Connect."
         progressBar.visibility = View.VISIBLE
         lifecycleScope.launch {
             try {
                 if (!ensureHealthConnectAccess(interactive = true)) {
-                    statusText.text = "[WARN] Saved locally. ${healthConnectProblem()}"
+                    statusText.text = "Saved in this app only. ${healthConnectProblem()}"
                     return@launch
                 }
                 hcSync.upsert(meal)
                 localRepo.markSynced(meal.id, true)
-                statusText.text = "Logged ${meal.mealName} (${RationFormat.kcal(meal.calories)} kcal) to Health Connect."
+                statusText.text = "Logged ${meal.mealName}, ${RationFormat.kcal(meal.calories)} kcal, to Health Connect."
             } catch (e: Exception) {
-                statusText.text = "[WARN] Saved locally (Health Connect: ${e.message}). Tap PENDING to retry."
+                statusText.text = "Saved in this app only (Health Connect: ${e.message}). Sync it from the Log tab."
             } finally {
-                progressBar.visibility = View.GONE
+                if (!analysing) progressBar.visibility = View.INVISIBLE
                 refreshHistoryList()
             }
         }
@@ -622,7 +852,7 @@ class MainActivity : AppCompatActivity() {
         syncJob = lifecycleScope.launch {
             try {
                 if (!ensureHealthConnectAccess(interactive)) {
-                    if (interactive) statusText.text = "[WARN] ${healthConnectProblem()}"
+                    if (interactive) statusText.text = healthConnectProblem()
                     return@launch
                 }
                 var failures = 0
@@ -642,13 +872,16 @@ class MainActivity : AppCompatActivity() {
                         failures++
                     }
                 }
-                statusText.text = if (failures == 0) {
-                    "Health Connect link synchronized (${pendingMeals.size + pendingDeletes.size} update(s))."
-                } else {
-                    "[WARN] $failures Health Connect update(s) still pending."
+                val total = pendingMeals.size + pendingDeletes.size
+                if (interactive || failures > 0) {
+                    statusText.text = if (failures == 0) {
+                        "Health Connect is up to date ($total change${if (total == 1) "" else "s"} sent)."
+                    } else {
+                        "$failures change${if (failures == 1) "" else "s"} could not reach Health Connect. Try Sync again later."
+                    }
                 }
             } catch (e: Exception) {
-                if (interactive) statusText.text = "[WARN] Health Connect sync failed: ${e.message}"
+                if (interactive) statusText.text = "Health Connect sync failed: ${e.message}"
             } finally {
                 refreshHistoryList()
             }
@@ -679,7 +912,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun healthConnectProblem(): String = when (hcSync.sdkStatus()) {
-        HealthConnectClient.SDK_AVAILABLE -> "Health Connect write access not granted."
+        HealthConnectClient.SDK_AVAILABLE -> "Health Connect write access is not granted. Grant it on the Config tab."
         HealthConnectClient.SDK_UNAVAILABLE_PROVIDER_UPDATE_REQUIRED -> "Install or update Health Connect from the Play Store."
         else -> "Health Connect is not available on this device."
     }
@@ -691,17 +924,16 @@ class MainActivity : AppCompatActivity() {
         false
     }
 
-    // ===================== Ration log =====================
+    // ===================== Log data =====================
 
     private fun refreshHistoryList() {
         val meals = localRepo.getMeals()
         updateTodaySummary(meals)
         logAdapter.submit(meals)
-
-        val pending = meals.count { !it.syncedToHealthConnect && it.hcLinked } + localRepo.getPendingDeletes().size
-        layoutPendingSync.visibility = if (pending > 0) View.VISIBLE else View.GONE
-        tvPendingSync.text = "⟳ Sync $pending Pending"
-        updateHudStats(meals)
+        tvLogEmpty.visibility = if (meals.isEmpty()) View.VISIBLE else View.GONE
+        pendingCount = meals.count { !it.syncedToHealthConnect && it.hcLinked } + localRepo.getPendingDeletes().size
+        if (deleteArmedFor != null && meals.none { it.id == deleteArmedFor }) deleteArmedFor = null
+        refreshPrompts()
     }
 
     private fun updateTodaySummary(meals: List<LocalMealRecord>) {
@@ -709,17 +941,21 @@ class MainActivity : AppCompatActivity() {
         val zone = ZoneId.systemDefault()
         val todayMeals = meals.filter { it.instant.atZone(zone).toLocalDate() == today }
         animateTodayKcal(todayMeals.sumOf { it.calories })
-        tvTodayCount.text = "${todayMeals.size} RATION${if (todayMeals.size == 1) "" else "S"}"
-        tvTodayProtein.text = RationFormat.grams(todayMeals.sumOf { it.proteinG })
-        tvTodayCarbs.text = RationFormat.grams(todayMeals.sumOf { it.carbG })
-        tvTodayFat.text = RationFormat.grams(todayMeals.sumOf { it.fatG })
+        tvTodayCount.text = when (todayMeals.size) {
+            0 -> "Today, no rations yet"
+            1 -> "Today, 1 ration"
+            else -> "Today, ${todayMeals.size} rations"
+        }
+        tvTodayMacros.text = "P ${RationFormat.grams(todayMeals.sumOf { it.proteinG })}   " +
+            "C ${RationFormat.grams(todayMeals.sumOf { it.carbG })}   " +
+            "F ${RationFormat.grams(todayMeals.sumOf { it.fatG })}"
     }
 
     /** Rolls the big calorie readout from its current value to [target], like the iDroid's counters. */
     private fun animateTodayKcal(target: Double) {
         kcalAnimator?.cancel()
         val from = shownTodayKcal
-        if (RationFormat.kcal(from) == RationFormat.kcal(target)) {
+        if (RationFormat.kcal(from) == RationFormat.kcal(target) || !ValueAnimator.areAnimatorsEnabled()) {
             shownTodayKcal = target
             tvTodayCalories.text = RationFormat.kcal(target)
             return
@@ -735,195 +971,274 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    /** HUD power-on: header, tabs, cards, log and footer fade up one after another. */
-    private fun playBootSequence() {
-        val hud = findViewById<ViewGroup>(R.id.layoutIdroidUi)
-        val rise = 10f * resources.displayMetrics.density
-        for (i in 0 until hud.childCount) {
-            hud.getChildAt(i).apply {
-                alpha = 0f
-                translationY = rise
-                animate()
-                    .alpha(1f)
-                    .translationY(0f)
-                    .setStartDelay(60L + i * 45L)
-                    .setDuration(300)
-                    .setInterpolator(DecelerateInterpolator())
-                    .start()
-            }
+    // ===================== CONFIG =====================
+
+    private fun initDefaultPrefs() {
+        val editor = prefs.edit()
+
+        // Clean up any legacy hardcoded key
+        val legacyKey = prefs.getString("GEMINI_API_KEY", null) ?: prefs.getString("API_KEY", null)
+        if (legacyKey != null && sha256(legacyKey) == LEGACY_KEY_SHA256) {
+            editor.putString("API_KEY", "").putString("GEMINI_API_KEY", "")
         }
+        if (!prefs.contains("AI_PROVIDER")) editor.putString("AI_PROVIDER", "gemini")
+        if (!prefs.contains("API_KEY") && !prefs.contains("GEMINI_API_KEY")) editor.putString("API_KEY", "")
+        if (!prefs.contains("MODEL_NAME")) {
+            editor.putString("MODEL_NAME", prefs.getString("GEMINI_MODEL", GeminiVisionService.DEFAULT_GEMINI_MODEL))
+        }
+        editor.apply()
     }
 
-    /** Bottom-right HUD block: total rations logged and the average daily intake over the last 7 days. */
-    private fun updateHudStats(meals: List<LocalMealRecord>) {
-        val zone = ZoneId.systemDefault()
-        val weekStart = LocalDate.now().minusDays(6)
-        val recentDays = meals
-            .filter { !it.instant.atZone(zone).toLocalDate().isBefore(weekStart) }
-            .groupBy { it.instant.atZone(zone).toLocalDate() }
-        tvHudRations.text = meals.size.toString()
-        tvHudAvg.text = if (recentDays.isEmpty()) "0"
-            else RationFormat.kcal(recentDays.values.sumOf { day -> day.sumOf { it.calories } } / recentDays.size)
+    private fun sha256(value: String): String =
+        MessageDigest.getInstance("SHA-256").digest(value.toByteArray()).joinToString("") { "%02x".format(it) }
+
+    private fun savedProvider(): String = prefs.getString("AI_PROVIDER", "gemini") ?: "gemini"
+    private fun savedKey(): String = prefs.getString("API_KEY", prefs.getString("GEMINI_API_KEY", "")) ?: ""
+    private fun savedModel(): String =
+        prefs.getString("MODEL_NAME", prefs.getString("GEMINI_MODEL", GeminiVisionService.DEFAULT_GEMINI_MODEL))
+            ?: GeminiVisionService.DEFAULT_GEMINI_MODEL
+
+    private fun isOpenRouter(provider: String) = provider.equals("openrouter", ignoreCase = true)
+    private fun providerName(provider: String) = if (isOpenRouter(provider)) "OpenRouter" else "Google Gemini"
+
+    private fun modelChoices(provider: String): List<Choice> {
+        val prefix = if (isOpenRouter(provider)) "google/" else ""
+        return listOf(
+            Choice("${prefix}gemini-4-hydrogen", "${prefix}gemini-4-hydrogen", "Most accurate"),
+            Choice("${prefix}gemini-3.5-flash-lite", "${prefix}gemini-3.5-flash-lite", "Fastest"),
+            Choice("${prefix}gemini-3.8-flash", "${prefix}gemini-3.8-flash", "Previous default"),
+            Choice(CUSTOM_MODEL, "Custom model ID", "")
+        )
     }
 
-    private fun themedSpinnerAdapter(items: List<String>) =
-        ArrayAdapter(this, R.layout.item_spinner, items).apply {
-            setDropDownViewResource(R.layout.item_spinner_dropdown)
-        }
+    private fun setupConfigPanel() {
+        optProvider.setOnClickListener { toggleOption(optProvider, layoutProviderChoices) }
+        optModel.setOnClickListener { toggleOption(optModel, layoutModelChoices) }
+        optApiKey.setOnClickListener { toggleOption(optApiKey, layoutApiKey) }
+        optSamsung.setOnClickListener { toggleOption(optSamsung, layoutSamsungHelp) }
+        optHealthConnect.setOnClickListener { onHealthConnectOption() }
 
-    private fun showSettingsDialog() {
-        val dialogView = LayoutInflater.from(this).inflate(R.layout.dialog_settings, null)
-        val spinnerProvider = dialogView.findViewById<Spinner>(R.id.spinnerProvider)
-        val tvApiKeyLabel = dialogView.findViewById<TextView>(R.id.tvApiKeyLabel)
-        val etApiKey = dialogView.findViewById<EditText>(R.id.etApiKey)
-        val spinnerModelPreset = dialogView.findViewById<Spinner>(R.id.spinnerModelPreset)
-        val etModelName = dialogView.findViewById<EditText>(R.id.etModelName)
-        val btnCancel = dialogView.findViewById<Button>(R.id.btnCancelSettings)
-        val btnSave = dialogView.findViewById<Button>(R.id.btnSaveSettings)
-        val tvHcStatus = dialogView.findViewById<TextView>(R.id.tvHcStatus)
-        val btnHealthConnect = dialogView.findViewById<Button>(R.id.btnHealthConnect)
+        etApiKey.addTextChangedListener(afterChange {
+            draftKey = it.trim()
+            renderApiKeyValue()
+            refreshPrompts()
+        })
+        etCustomModel.addTextChangedListener(afterChange {
+            if (!customModelChosen) return@afterChange
+            draftModel = it.trim()
+            tvModelValue.text = draftModel.ifBlank { "Type a model ID" }
+            refreshPrompts()
+        })
 
-        fun renderHealthConnectStatus() {
-            lifecycleScope.launch {
-                val granted = try { hcSync.hasPermissions() } catch (e: Exception) { false }
-                val status = hcSync.sdkStatus()
-                tvHcStatus.text = when {
-                    granted -> "◆ LINK ESTABLISHED // WRITE ACCESS GRANTED"
-                    status == HealthConnectClient.SDK_AVAILABLE -> "◇ WRITE ACCESS NOT GRANTED"
-                    status == HealthConnectClient.SDK_UNAVAILABLE_PROVIDER_UPDATE_REQUIRED -> "◇ HEALTH CONNECT MISSING OR OUTDATED"
-                    else -> "◇ HEALTH CONNECT UNAVAILABLE ON THIS DEVICE"
-                }
-                tvHcStatus.setTextColor(ContextCompat.getColor(this@MainActivity, if (granted) R.color.idroid_cyan else R.color.idroid_warn))
-                btnHealthConnect.text = if (granted || status != HealthConnectClient.SDK_AVAILABLE) "MANAGE HEALTH CONNECT" else "GRANT HEALTH CONNECT ACCESS"
+        loadConfigDraft()
+        renderConfig()
+    }
+
+    private fun afterChange(onChange: (String) -> Unit) = object : TextWatcher {
+        override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+        override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
+        override fun afterTextChanged(s: Editable?) = onChange(s?.toString().orEmpty())
+    }
+
+    private fun loadConfigDraft() {
+        draftProvider = savedProvider()
+        draftModel = savedModel()
+        draftKey = savedKey()
+        customModelChosen = modelChoices(draftProvider).none { it.id == draftModel }
+        etApiKey.setText(draftKey)
+        etCustomModel.setText(if (customModelChosen) draftModel else "")
+    }
+
+    private fun configDirty(): Boolean =
+        draftProvider != savedProvider() || draftModel != savedModel() || draftKey != savedKey()
+
+    private fun renderConfig() {
+        tvProviderValue.text = providerName(draftProvider)
+        buildChoices(
+            layoutProviderChoices,
+            listOf(Choice("gemini", "Google Gemini", "AI Studio key"), Choice("openrouter", "OpenRouter", "OpenRouter key")),
+            if (isOpenRouter(draftProvider)) "openrouter" else "gemini"
+        ) { picked ->
+            if (picked == draftProvider) return@buildChoices
+            draftProvider = picked
+            // Model IDs differ per provider ("google/..." on OpenRouter)
+            if (draftModel.contains("/") != isOpenRouter(picked)) {
+                draftModel = if (isOpenRouter(picked)) GeminiVisionService.DEFAULT_OPENROUTER_MODEL else GeminiVisionService.DEFAULT_GEMINI_MODEL
+                customModelChosen = false
+                etCustomModel.setText("")
             }
-        }
-        renderHealthConnectStatus()
-
-        btnHealthConnect.setOnClickListener {
-            lifecycleScope.launch {
-                when {
-                    hcSync.sdkStatus() != HealthConnectClient.SDK_AVAILABLE -> openIntentSafely(hcSync.installIntent())
-                    !hcSync.hasPermissions() -> {
-                        if (ensureHealthConnectAccess(interactive = true)) syncPending(interactive = true)
-                    }
-                    !openIntentSafely(hcSync.settingsIntent()) ->
-                        Toast.makeText(this@MainActivity, "Open Health Connect from system settings", Toast.LENGTH_LONG).show()
-                }
-                renderHealthConnectStatus()
-            }
+            renderConfig()
+            refreshPrompts()
         }
 
-        val prefs = getSharedPreferences("KazuhiraPrefs", MODE_PRIVATE)
-        val currentProvider = prefs.getString("AI_PROVIDER", "gemini") ?: "gemini"
-        val currentApiKey = prefs.getString("API_KEY", prefs.getString("GEMINI_API_KEY", "")) ?: ""
-        val currentModel = prefs.getString("MODEL_NAME", prefs.getString("GEMINI_MODEL", "gemini-3.8-flash")) ?: "gemini-3.8-flash"
-
-        etApiKey.setText(currentApiKey)
-        etModelName.setText(currentModel)
-
-        val providerOptions = listOf("Google Gemini (Direct)", "OpenRouter")
-        val providerAdapter = themedSpinnerAdapter(providerOptions)
-        spinnerProvider.adapter = providerAdapter
-
-        if (currentProvider.equals("openrouter", ignoreCase = true)) {
-            spinnerProvider.setSelection(1)
-        } else {
-            spinnerProvider.setSelection(0)
-        }
-
-        val geminiPresets = listOf(
-            "gemini-3.8-flash",
-            "gemini-3.5-flash-lite",
-            "gemini-3.5-flash",
-            "gemini-2.5-flash",
-            "Custom..."
-        )
-        val openRouterPresets = listOf(
-            "google/gemini-3.8-flash",
-            "google/gemini-3.5-flash-lite",
-            "google/gemini-flash-latest",
-            "openai/gpt-4o-mini",
-            "anthropic/claude-3.5-haiku",
-            "meta-llama/llama-3.2-11b-vision-instruct",
-            "Custom..."
-        )
-
-        fun updateModelPresets(isGemini: Boolean) {
-            val presets = if (isGemini) geminiPresets else openRouterPresets
-            tvApiKeyLabel.text = if (isGemini) "GOOGLE AI API KEY" else "OPENROUTER API KEY"
-            etApiKey.hint = if (isGemini) "Paste Gemini API key (AIza...)" else "Paste OpenRouter key (sk-or-v1-...)"
-
-            val modelAdapter = themedSpinnerAdapter(presets)
-            spinnerModelPreset.adapter = modelAdapter
-
-            val cur = etModelName.text.toString().trim()
-            val idx = presets.indexOf(cur)
-            if (idx >= 0) {
-                spinnerModelPreset.setSelection(idx)
+        tvModelValue.text = draftModel.ifBlank { "Type a model ID" }
+        buildChoices(layoutModelList, modelChoices(draftProvider), if (customModelChosen) CUSTOM_MODEL else draftModel) { picked ->
+            if (picked == CUSTOM_MODEL) {
+                customModelChosen = true
+                draftModel = etCustomModel.text.toString().trim()
+                etCustomModel.visibility = View.VISIBLE
+                etCustomModel.requestFocus()
+                showKeyboard(etCustomModel)
             } else {
-                spinnerModelPreset.setSelection(presets.size - 1) // Custom...
+                customModelChosen = false
+                draftModel = picked
+                hideKeyboard()
             }
+            renderConfig()
+            refreshPrompts()
+        }
+        etCustomModel.visibility = if (customModelChosen) View.VISIBLE else View.GONE
 
-            spinnerModelPreset.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
-                override fun onItemSelected(parent: AdapterView<*>?, view: View?, position: Int, id: Long) {
-                    val sel = presets[position]
-                    if (sel != "Custom...") {
-                        etModelName.setText(sel)
-                    }
+        etApiKey.hint = if (isOpenRouter(draftProvider)) "Paste your OpenRouter key (sk-or-...)" else "Paste your Google AI Studio key (AIza...)"
+        findViewById<TextView>(R.id.tvApiKeyHelp).text = if (isOpenRouter(draftProvider)) {
+            "Create a key at openrouter.ai. It stays on this phone."
+        } else {
+            "Get a free key at aistudio.google.com. It stays on this phone."
+        }
+        renderApiKeyValue()
+
+        val lastMs = prefs.getLong("LAST_SCAN_MS", -1)
+        val lastModel = prefs.getString("LAST_SCAN_MODEL", null)
+        tvLastScanValue.text = if (lastMs < 0 || lastModel == null) "No scans yet"
+            else "${String.format(Locale.US, "%.1f", lastMs / 1000.0)} s on $lastModel"
+    }
+
+    private fun renderApiKeyValue() {
+        tvApiKeyValue.text = when {
+            draftKey.isBlank() -> "Not set"
+            draftKey.length <= 8 -> "Set"
+            else -> "${draftKey.take(4)}…${draftKey.takeLast(3)}"
+        }
+        if (draftKey.isBlank()) tvApiKeyValue.setTextColor(ContextCompat.getColor(this, R.color.idroid_warn))
+        else tvApiKeyValue.setTextColor(ContextCompat.getColorStateList(this, R.color.idroid_option_value))
+    }
+
+    private fun buildChoices(container: LinearLayout, choices: List<Choice>, selectedId: String, onPick: (String) -> Unit) {
+        container.removeAllViews()
+        val inflater = LayoutInflater.from(this)
+        choices.forEach { choice ->
+            val row = inflater.inflate(R.layout.item_choice, container, false)
+            row.findViewById<TextView>(R.id.choiceName).text = choice.label
+            row.findViewById<TextView>(R.id.choiceHint).text = choice.hint
+            row.isSelected = choice.id == selectedId
+            row.contentDescription = buildString {
+                append(choice.label)
+                if (choice.hint.isNotEmpty()) append(", ${choice.hint}")
+                if (row.isSelected) append(", chosen")
+            }
+            row.setOnClickListener {
+                it.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+                onPick(choice.id)
+            }
+            container.addView(row)
+        }
+    }
+
+    private fun toggleOption(row: View, detail: View) {
+        if (openOption === row) collapseOption() else expandOption(row, detail)
+    }
+
+    private fun expandOption(row: View, detail: View) {
+        collapseOption()
+        openOption = row
+        row.isActivated = true
+        detail.visibility = View.VISIBLE
+        if (ValueAnimator.areAnimatorsEnabled()) {
+            detail.alpha = 0f
+            detail.translationY = -6f * resources.displayMetrics.density
+            detail.animate().alpha(1f).translationY(0f).setStartDelay(0).setDuration(220)
+                .setInterpolator(DecelerateInterpolator()).start()
+        }
+        statusText.text = when (row) {
+            optProvider -> "Pick where scans are sent. Both use the same Gemini models."
+            optModel -> "Choose the model Kaz uses to read your meals. Flash-Lite answers fastest."
+            optApiKey -> "Paste the key for ${providerName(draftProvider)}, then save."
+            else -> "Samsung Health reads rations through Health Connect."
+        }
+        if (row === optApiKey) {
+            etApiKey.requestFocus()
+            showKeyboard(etApiKey)
+        }
+    }
+
+    private fun collapseOption() {
+        val row = openOption ?: return
+        row.isActivated = false
+        openOption = null
+        listOf(layoutProviderChoices, layoutModelChoices, layoutApiKey, layoutSamsungHelp).forEach {
+            it.animate().cancel()
+            it.alpha = 1f
+            it.translationY = 0f
+            it.visibility = View.GONE
+        }
+        hideKeyboard()
+    }
+
+    private fun saveConfig() {
+        val model = draftModel.ifBlank {
+            if (isOpenRouter(draftProvider)) GeminiVisionService.DEFAULT_OPENROUTER_MODEL else GeminiVisionService.DEFAULT_GEMINI_MODEL
+        }
+        prefs.edit()
+            .putString("AI_PROVIDER", draftProvider)
+            .putString("API_KEY", draftKey)
+            .putString("MODEL_NAME", model)
+            .putString("GEMINI_API_KEY", draftKey)
+            .putString("GEMINI_MODEL", model)
+            .apply()
+        draftModel = model
+        collapseOption()
+        renderConfig()
+        statusText.text = "Saved. Kaz now reads meals with $model."
+        refreshPrompts()
+    }
+
+    private fun discardConfig() {
+        collapseOption()
+        loadConfigDraft()
+        renderConfig()
+        statusText.text = "Changes discarded."
+        refreshPrompts()
+    }
+
+    private fun renderHealthConnectStatus() {
+        lifecycleScope.launch {
+            val granted = try { hcSync.hasPermissions() } catch (e: Exception) { false }
+            val status = hcSync.sdkStatus()
+            tvHcValue.text = when {
+                granted -> "Write access granted"
+                status == HealthConnectClient.SDK_AVAILABLE -> "Tap to grant access"
+                status == HealthConnectClient.SDK_UNAVAILABLE_PROVIDER_UPDATE_REQUIRED -> "Install or update"
+                else -> "Not available"
+            }
+            if (granted) tvHcValue.setTextColor(ContextCompat.getColorStateList(this@MainActivity, R.color.idroid_option_value))
+            else tvHcValue.setTextColor(ContextCompat.getColor(this@MainActivity, R.color.idroid_warn))
+        }
+    }
+
+    private fun onHealthConnectOption() {
+        collapseOption()
+        lifecycleScope.launch {
+            when {
+                hcSync.sdkStatus() != HealthConnectClient.SDK_AVAILABLE -> openIntentSafely(hcSync.installIntent())
+                !hcSync.hasPermissions() -> {
+                    if (ensureHealthConnectAccess(interactive = true)) syncPending(interactive = true)
                 }
-                override fun onNothingSelected(parent: AdapterView<*>?) {}
+                !openIntentSafely(hcSync.settingsIntent()) ->
+                    statusText.text = "Open Health Connect from the system settings to manage access."
             }
+            renderHealthConnectStatus()
         }
+    }
 
-        updateModelPresets(!currentProvider.equals("openrouter", ignoreCase = true))
-
-        spinnerProvider.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
-            override fun onItemSelected(parent: AdapterView<*>?, view: View?, position: Int, id: Long) {
-                val isGemini = position == 0
-                val presets = if (isGemini) geminiPresets else openRouterPresets
-                val defaultModel = presets[0]
-                val curModel = etModelName.text.toString().trim()
-                val currentIsGemini = !curModel.contains("/")
-
-                if (isGemini != currentIsGemini) {
-                    etModelName.setText(defaultModel)
-                }
-                updateModelPresets(isGemini)
-            }
-            override fun onNothingSelected(parent: AdapterView<*>?) {}
+    private fun showKeyboard(view: View) {
+        view.post {
+            (getSystemService(INPUT_METHOD_SERVICE) as? InputMethodManager)?.showSoftInput(view, InputMethodManager.SHOW_IMPLICIT)
         }
+    }
 
-        val dialog = AlertDialog.Builder(this)
-            .setView(dialogView)
-            .create()
-        tabBar.activeIndex = 2
-        dialog.setOnDismissListener { tabBar.activeIndex = 1 }
-
-        btnCancel.setOnClickListener {
-            dialog.dismiss()
-        }
-
-        btnSave.setOnClickListener {
-            val isGemini = spinnerProvider.selectedItemPosition == 0
-            val providerKey = if (isGemini) "gemini" else "openrouter"
-            val key = etApiKey.text.toString().trim()
-            val model = etModelName.text.toString().trim().ifBlank {
-                if (isGemini) "gemini-3.8-flash" else "google/gemini-3.8-flash"
-            }
-
-            prefs.edit()
-                .putString("AI_PROVIDER", providerKey)
-                .putString("API_KEY", key)
-                .putString("MODEL_NAME", model)
-                .putString("GEMINI_API_KEY", key)
-                .putString("GEMINI_MODEL", model)
-                .apply()
-
-            updateModelSubtitle()
-            Toast.makeText(this, "Settings saved!", Toast.LENGTH_SHORT).show()
-            dialog.dismiss()
-        }
-
-        dialog.showImmersive()
+    private fun hideKeyboard() {
+        val focused = currentFocus ?: return
+        (getSystemService(INPUT_METHOD_SERVICE) as? InputMethodManager)?.hideSoftInputFromWindow(focused.windowToken, 0)
+        focused.clearFocus()
     }
 }

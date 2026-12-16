@@ -1,52 +1,54 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- iDroid results-log row: time | ration + macros | kcal | status glyph -->
+<!-- Ration log row: time | name + meal type | kcal. Selected: white bar, with the detail opened underneath -->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
-    android:orientation="horizontal"
-    android:gravity="center_vertical"
-    android:background="@drawable/bg_idroid_row"
-    android:paddingStart="8dp"
-    android:paddingEnd="8dp"
-    android:paddingTop="6dp"
-    android:paddingBottom="6dp">
-
-    <TextView
-        android:id="@+id/tvMealTime"
-        android:layout_width="46dp"
-        android:layout_height="wrap_content"
-        android:text="12:30"
-        android:textSize="12sp"
-        android:fontFamily="@font/share_tech_mono"
-        android:textColor="@color/idroid_row_text"
-        android:duplicateParentState="true"
-        android:maxLines="1" />
+    android:orientation="vertical">
 
     <LinearLayout
-        android:layout_width="0dp"
+        android:id="@+id/rowMain"
+        android:duplicateParentState="true"
+        android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_weight="1"
-        android:orientation="vertical"
-        android:duplicateParentState="true">
+        android:minHeight="48dp"
+        android:orientation="horizontal"
+        android:gravity="center_vertical"
+        android:background="@drawable/bg_idroid_row"
+        android:paddingStart="10dp"
+        android:paddingEnd="10dp"
+        android:paddingTop="6dp"
+        android:paddingBottom="6dp">
 
         <TextView
-            android:id="@+id/tvMealTitle"
-            android:layout_width="wrap_content"
+            android:id="@+id/tvMealTime"
+            android:layout_width="46dp"
             android:layout_height="wrap_content"
-            android:text="Grilled Chicken"
-            android:textSize="15sp"
-            android:fontFamily="@font/rajdhani_semibold"
-            android:textColor="@color/idroid_row_text"
+            android:text="12:30"
+            android:textSize="12sp"
+            android:fontFamily="@font/share_tech_mono"
+            android:textColor="@color/idroid_row_text_sub"
             android:duplicateParentState="true"
-            android:maxLines="1"
-            android:ellipsize="end" />
+            android:maxLines="1" />
 
         <LinearLayout
-            android:layout_width="wrap_content"
+            android:layout_width="0dp"
             android:layout_height="wrap_content"
-            android:orientation="horizontal"
-            android:gravity="center_vertical"
+            android:layout_weight="1"
+            android:orientation="vertical"
             android:duplicateParentState="true">
+
+            <TextView
+                android:id="@+id/tvMealTitle"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="Grilled chicken"
+                android:textSize="15sp"
+                android:fontFamily="@font/rajdhani_semibold"
+                android:textColor="@color/idroid_row_text"
+                android:duplicateParentState="true"
+                android:maxLines="1"
+                android:ellipsize="end" />
 
             <TextView
                 android:id="@+id/tvMealType"
@@ -57,76 +59,70 @@
                 android:fontFamily="@font/rajdhani_medium"
                 android:textColor="@color/idroid_row_text_sub"
                 android:duplicateParentState="true"
-                android:layout_marginEnd="8dp" />
-
-            <TextView
-                android:id="@+id/tvProteinBadge"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:text="P 35g"
-                android:textSize="12sp"
-                android:fontFamily="@font/share_tech_mono"
-                android:textColor="@color/idroid_row_text_sub"
-                android:duplicateParentState="true"
-                android:layout_marginEnd="6dp" />
-
-            <TextView
-                android:id="@+id/tvCarbBadge"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:text="C 50g"
-                android:textSize="12sp"
-                android:fontFamily="@font/share_tech_mono"
-                android:textColor="@color/idroid_row_text_sub"
-                android:duplicateParentState="true"
-                android:layout_marginEnd="6dp" />
-
-            <TextView
-                android:id="@+id/tvFatBadge"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:text="F 15g"
-                android:textSize="12sp"
-                android:fontFamily="@font/share_tech_mono"
-                android:textColor="@color/idroid_row_text_sub"
-                android:duplicateParentState="true" />
-
-            <TextView
-                android:id="@+id/tvSyncState"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:text="PENDING"
-                android:textSize="12sp"
-                android:fontFamily="@font/share_tech_mono"
-                android:textColor="@color/idroid_warn"
-                android:layout_marginStart="8dp"
-                android:visibility="gone" />
+                android:maxLines="1"
+                android:ellipsize="end" />
         </LinearLayout>
+
+        <TextView
+            android:id="@+id/tvMealCalories"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="8dp"
+            android:text="550"
+            android:textSize="15sp"
+            android:fontFamily="@font/share_tech_mono"
+            android:textColor="@color/idroid_row_text"
+            android:duplicateParentState="true" />
     </LinearLayout>
 
-    <TextView
-        android:id="@+id/tvMealCalories"
-        android:layout_width="wrap_content"
+    <!-- Opened detail: calorie share per macro, Kaz's notes, Health Connect state -->
+    <LinearLayout
+        android:id="@+id/layoutDetail"
+        android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:text="550"
-        android:textSize="15sp"
-        android:fontFamily="@font/share_tech_mono"
-        android:textColor="@color/idroid_row_text"
-        android:duplicateParentState="true"
-        android:layout_marginStart="8dp"
-        android:layout_marginEnd="8dp" />
+        android:orientation="vertical"
+        android:background="@drawable/bg_idroid_detail"
+        android:paddingStart="66dp"
+        android:paddingEnd="10dp"
+        android:paddingTop="8dp"
+        android:paddingBottom="10dp"
+        android:visibility="gone"
+        tools:visibility="visible">
 
-    <!-- Status glyph: quiet tick = in Health Connect, orange ! = pending (only exceptions get colour) -->
-    <TextView
-        android:id="@+id/tvSyncDiamond"
-        android:layout_width="16dp"
-        android:layout_height="16dp"
-        android:gravity="center"
-        android:text="✓"
-        android:textSize="10sp"
-        android:textStyle="bold"
-        android:includeFontPadding="false"
-        android:duplicateParentState="true"
-        android:textColor="@color/idroid_row_text_dim" />
+        <com.kazuhira.hcsync.IdroidMacroBar
+            android:id="@+id/barProtein"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content" />
 
+        <com.kazuhira.hcsync.IdroidMacroBar
+            android:id="@+id/barCarbs"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content" />
+
+        <com.kazuhira.hcsync.IdroidMacroBar
+            android:id="@+id/barFat"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content" />
+
+        <TextView
+            android:id="@+id/tvDetailNotes"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="6dp"
+            android:text="About 350 g bowl, thigh meat, light soy glaze."
+            android:textSize="13sp"
+            android:lineSpacingMultiplier="1.08"
+            android:fontFamily="@font/rajdhani_medium"
+            android:textColor="@color/idroid_text_main" />
+
+        <TextView
+            android:id="@+id/tvDetailSync"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="4dp"
+            android:text="In Health Connect"
+            android:textSize="12sp"
+            android:fontFamily="@font/rajdhani_medium"
+            android:textColor="@color/idroid_line" />
+    </LinearLayout>
 </LinearLayout>

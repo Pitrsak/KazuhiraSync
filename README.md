@@ -22,18 +22,24 @@ There is no intermediate backend, proxy server, or account registration required
   - Camera feed colour-graded into the iDroid teal projection (Android 12+), with a lighter wash fallback on older devices
   - Projector light band, procedural scanlines and CRT grain
   - Darkened header / footer zones and vignette calibrated for legibility over food plates
-- **1:1 iDroid Layout:** `KAZUHIRA SYNC VER` header with amber model line, tab strip with the raised active tab (INTEL FILE opens the gallery, CONFIG opens settings), solid cyan data tile for daily totals, white highlight-bar menu rows, a "Results Log" style ration list with status checks, and a footer with a tap-to-sync badge and TIME / RATIONS / AVG stats.
-- **HUD Motion:** dialogs unfold like a hologram projection, the tab for an open screen lifts, the HUD powers on in sequence, status messages type themselves out, the calorie readout rolls to its new value, a scan line sweeps the feed while Kaz analyses a meal, and new rations slide into the log. Light haptics on capture, tabs and delete. Everything follows the system animation setting.
-- **Gyroscope Parallax Reactivity:** UI cards and the ration log react smoothly to device orientation via rotation vector / accelerometer sensors, creating depth perspective.
-- **MGSV Typography and Palette:** White and pale-aqua type over teal with MGSV amber accents, mixed-case Rajdhani labels and Share Tech Mono numerals, as in the in-game iDroid.
+- **Three real tabs, like the in-game iDroid:**
+  - **SCAN:** today's calories and macros above a clear viewfinder; the reticle locks onto the plate.
+  - **LOG:** rations grouped by day. Tap one and it turns into the white selection bar and opens in place, showing each macro's share of the calories, Kaz's notes and its Health Connect state.
+  - **CONFIG:** provider, model, API key, the last scan's speed, Health Connect and Samsung Health, as an options list that opens each choice underneath its row.
+- **Prompt bar:** the iDroid's button-prompt strip, but every prompt is a real action for what is on screen (Capture, Import photo, Edit, Log again, Delete, Sync, Save changes).
+- **Colour with a meaning:** white and pale aqua over teal; orange only appears when something needs you (a ration not in Health Connect yet, a missing API key).
+- **HUD Motion:** a projector beam draws across the screen and the HUD unfolds out of it on launch; switching tabs collapses the panel to a line and unfolds the next while the white tab block slides across; an interference line keeps buzzing up the projection; status messages type themselves out; the calorie readout rolls to its new value; a scan line sweeps the feed while Kaz analyses a meal. Light haptics on capture, tabs and delete. Everything follows the system animation setting.
+- **Gyroscope Parallax Reactivity:** the whole HUD tilts with the phone over the fixed camera feed, creating depth perspective.
+- **MGSV Typography:** mixed-case Rajdhani labels with Share Tech Mono numerals, as in the in-game iDroid.
 
 ### Multimodal Vision AI Providers
-- **Google Gemini (Direct):** Direct integration with Google AI Studio supporting models such as `gemini-3.8-flash`, `gemini-3.5-flash-lite`, `gemini-3.5-flash`, `gemini-2.5-flash`, or custom identifiers.
-- **OpenRouter Support:** Connect to any multimodal vision model supported on OpenRouter (e.g. `google/gemini-3.8-flash`, `openai/gpt-4o-mini`, `anthropic/claude-3.5-haiku`, `meta-llama/llama-3.2-11b-vision-instruct`).
+- **Google Gemini (Direct):** Google AI Studio with `gemini-4-hydrogen` (default, most accurate), `gemini-3.5-flash-lite` (fastest), `gemini-3.8-flash`, or any custom model ID. Thinking is kept at the lowest level each model accepts, images are sent at 768 px (one Gemini tile), and if the chosen model errors, is rate limited or times out, the scan falls back to Flash-Lite, then 3.8 Flash. CONFIG shows how long the last scan took and which model answered.
+- **OpenRouter Support:** the same Gemini models through OpenRouter (`google/gemini-4-hydrogen` and so on), or any other vision model ID.
+- **Not supported:** Gemini Decision models (e.g. `gemini-decision-2`). They only score answers supplied in advance, so they cannot name a meal or estimate its macros.
 - **Bring Your Own Key:** API keys are stored solely in Android private app preferences (`SharedPreferences`), encrypted by OS-level sandbox boundaries.
 
 ### Nutrition Tracking Workflow
-1. **Target Acquisition:** Point the camera at a meal and tap **CAPTURE TARGET SCAN** to take an image from the live feed, or tap the **INTEL FILE** tab to select an image from the gallery.
+1. **Target Acquisition:** On the **SCAN** tab, point the camera at a meal and tap **Capture**, or tap **Import photo** to pick one from the gallery. You can also share a photo to Kazuhira Sync from any app.
 2. **AI Estimation:** The vision model analyzes portion sizes, identifies ingredients, and estimates total calories (kcal), protein (g), carbohydrates (g), and fat (g).
 3. **Intel Verification:** An inspection dialog allows manual review and adjustments before saving:
    - Meal name, calories, and macros, plus a **portion multiplier** (×0.25–×3) that scales everything at once.
@@ -43,20 +49,20 @@ There is no intermediate backend, proxy server, or account registration required
 
 ### Ration Log
 - Grouped by day with daily calorie totals.
-- Tap a ration to **log it again** (no AI call), **edit** it, or **delete** it. Edits and deletions are mirrored to Health Connect.
-- Rations that could not reach Health Connect (offline, no permission) are marked **PENDING SYNC** and retried automatically, or on tap.
+- Tap a ration to open it, then use the prompt bar to **Edit**, **Log again** (no AI call) or **Delete** it (tap twice to confirm). Edits and deletions are mirrored to Health Connect.
+- Rations that could not reach Health Connect (offline, no permission) say **not in Health Connect yet** and are retried automatically, or with the **Sync** prompt.
 
 ---
 
 ## Configuration
 
 1. Launch **Kazuhira Sync**.
-2. Tap the **Settings** icon in the upper-right corner.
-3. Select your preferred **AI Provider**:
+2. Open the **CONFIG** tab.
+3. Tap **AI provider** and choose one:
    - **Google Gemini (Direct):** Generate an API key at [Google AI Studio](https://aistudio.google.com/app/apikey).
    - **OpenRouter:** Generate an API key at [OpenRouter](https://openrouter.ai/keys).
-4. Paste your key and select a model preset or enter a custom model name.
-5. Tap **SAVE CONFIG**.
+4. Tap **API key** and paste your key, then tap **Model** to pick a preset or enter a custom model ID.
+5. Tap **Save changes** in the prompt bar.
 
 ---
 
@@ -64,7 +70,7 @@ There is no intermediate backend, proxy server, or account registration required
 
 Kazuhira Sync reaches Samsung Health through **Health Connect**: it writes rations there, and Samsung Health reads them.
 
-1. Log a ration in Kazuhira Sync and grant **Health Connect** write access for Nutrition when prompted (or via **Settings › Health Connect Link**).
+1. Log a ration in Kazuhira Sync and grant **Health Connect** write access for Nutrition when prompted (or via **CONFIG › Health Connect**).
 2. In **Samsung Health**, open **Settings › Health Connect** and allow Samsung Health to **read Nutrition**.
 3. Rations appear in the Samsung Health food diary under the matching meal (breakfast, lunch, dinner, snacks) after its next sync, which is usually when Samsung Health is opened.
 

@@ -24,7 +24,10 @@ data class MealEstimation(
     val carbG: Double,
     val fatG: Double,
     val notes: String,
-    val confidence: String = ""
+    val confidence: String = "",
+    /** The model that actually answered (may be a fallback) and how long the whole call took. */
+    val model: String = "",
+    val elapsedMs: Long = 0
 )
 
 /**
@@ -33,7 +36,7 @@ data class MealEstimation(
 class GeminiVisionService(
     private val context: Context,
     private val apiKey: String,
-    private val modelName: String = "gemini-3.8-flash",
+    private val modelName: String = DEFAULT_GEMINI_MODEL,
     private val provider: String = "gemini" // "gemini" or "openrouter"
 ) {
 
@@ -41,12 +44,24 @@ class GeminiVisionService(
         // Shared so a re-scan or a follow-up scan reuses the open TLS connection
         private val client = OkHttpClient.Builder()
             .connectTimeout(30, TimeUnit.SECONDS)
-            .readTimeout(60, TimeUnit.SECONDS)
+            .readTimeout(45, TimeUnit.SECONDS)
             .writeTimeout(60, TimeUnit.SECONDS)
             .build()
 
+        const val DEFAULT_GEMINI_MODEL = "gemini-4-hydrogen"
+        const val DEFAULT_OPENROUTER_MODEL = "google/gemini-4-hydrogen"
+
+        /** Fastest first; tried in order when the chosen model errors, is rate limited or times out. */
+        private val GEMINI_FALLBACKS = listOf("gemini-3.5-flash-lite", "gemini-3.8-flash")
+
         // Calorie estimation does not need deep reasoning; long thinking is most of the wait
         private const val REASONING_EFFORT = "low"
+
+        /**
+         * Lowest thinking setting each model accepted, so later scans skip the rejected attempts.
+         * Gemini 4 Hydrogen defaults to "high" thinking and rejects "minimal", so it settles on "low".
+         */
+        private val acceptedThinking = java.util.concurrent.ConcurrentHashMap<String, Int>()
     }
 
     /**
@@ -83,11 +98,14 @@ class GeminiVisionService(
                 }
             """.trimIndent() + briefing
 
-            if (provider.equals("openrouter", ignoreCase = true)) {
+            val started = System.nanoTime()
+            val result = if (provider.equals("openrouter", ignoreCase = true)) {
                 analyzeWithOpenRouter(prompt, base64Image)
             } else {
                 analyzeWithGemini(prompt, base64Image)
             }
+            val elapsedMs = (System.nanoTime() - started) / 1_000_000
+            result.map { it.copy(elapsedMs = elapsedMs) }
         } catch (e: Exception) {
             Result.failure(e)
         }
@@ -101,7 +119,7 @@ class GeminiVisionService(
     }
 
     private fun analyzeWithOpenRouter(prompt: String, base64Image: String, limitReasoning: Boolean): Result<MealEstimation> {
-        val targetModel = modelName.ifBlank { "google/gemini-3.8-flash" }
+        val targetModel = modelName.ifBlank { DEFAULT_OPENROUTER_MODEL }
 
         val jsonBody = JSONObject().apply {
             put("model", targetModel)
@@ -154,7 +172,8 @@ class GeminiVisionService(
 
                 val messageObj = choices.getJSONObject(0).getJSONObject("message")
                 val rawText = messageObj.getString("content")
-                return parseEstimationJson(rawText)
+                val answeredBy = responseJson.optString("model", targetModel)
+                return parseEstimationJson(rawText).map { it.copy(model = answeredBy) }
             }
         } catch (e: java.net.UnknownHostException) {
             return Result.failure(Exception("Comms offline: Unable to resolve host. Check device Wi-Fi or mobile data."))
@@ -195,81 +214,92 @@ class GeminiVisionService(
         }
         val baseBody = jsonBody.toString()
 
-        val modelsToTry = listOf(
-            modelName.ifBlank { "gemini-3.8-flash" },
-            "gemini-3.8-flash",
-            "gemini-3.5-flash-lite",
-            "gemini-3.5-flash",
-            "gemini-2.5-flash"
-        ).distinct()
+        val modelsToTry = (listOf(modelName.ifBlank { DEFAULT_GEMINI_MODEL }) + GEMINI_FALLBACKS).distinct()
 
         var lastException: Exception? = null
 
-        for (model in modelsToTry) for (limitThinking in listOf(true, false)) {
-            try {
-                val body = JSONObject(baseBody)
-                if (limitThinking) {
-                    body.getJSONObject("generationConfig").put("thinkingConfig", thinkingConfig(model))
+        for (model in modelsToTry) {
+            val options = thinkingOptions(model)
+            var optionIndex = acceptedThinking[model] ?: 0
+            while (optionIndex < options.size) {
+                val thinking = options[optionIndex]
+                try {
+                    val body = JSONObject(baseBody)
+                    if (thinking != null) body.getJSONObject("generationConfig").put("thinkingConfig", thinking)
+                    val url = "https://generativelanguage.googleapis.com/v1beta/models/$model:generateContent?key=$apiKey"
+                    val request = Request.Builder()
+                        .url(url)
+                        .post(body.toString().toRequestBody("application/json".toMediaType()))
+                        .build()
+
+                    client.newCall(request).execute().use { response ->
+                        val responseStr = response.body?.string() ?: ""
+                        if (!response.isSuccessful) {
+                            lastException = Exception("Gemini API Error ($model - ${response.code}): $responseStr")
+                        }
+                        // A model that rejects this thinking setting gets the next, more permissive one
+                        if (response.code == 400 && thinking != null && optionIndex < options.size - 1) {
+                            optionIndex++
+                            return@use
+                        }
+                        if (!response.isSuccessful) {
+                            // Bad key: no other model will do better
+                            if (response.code == 403 || responseStr.contains("API key not valid")) {
+                                return Result.failure(lastException!!)
+                            }
+                            optionIndex = options.size
+                            return@use
+                        }
+                        acceptedThinking[model] = optionIndex
+
+                        val responseJson = JSONObject(responseStr)
+                        val candidates = responseJson.optJSONArray("candidates")
+                        if (candidates == null || candidates.length() == 0) {
+                            lastException = Exception("No candidates returned from Gemini API ($model)")
+                            optionIndex = options.size
+                            return@use
+                        }
+
+                        val firstCandidate = candidates.getJSONObject(0)
+                        val content = firstCandidate.getJSONObject("content")
+                        val parts = content.getJSONArray("parts")
+                        // Thinking models may put a thought-summary part first; take the answer part
+                        val rawText = (0 until parts.length())
+                            .map { parts.getJSONObject(it) }
+                            .lastOrNull { it.has("text") && !it.optBoolean("thought", false) }
+                            ?.getString("text")
+                            ?: parts.getJSONObject(0).getString("text")
+                        return parseEstimationJson(rawText).map { it.copy(model = model) }
+                    }
+                } catch (e: java.net.UnknownHostException) {
+                    return Result.failure(Exception("Comms offline: Unable to resolve Google AI servers. Check device Wi-Fi or mobile data."))
+                } catch (e: java.net.ConnectException) {
+                    return Result.failure(Exception("Comms offline: Connection refused. Check device network connection."))
+                } catch (e: java.net.SocketTimeoutException) {
+                    lastException = Exception("Comms timeout: Server took too long to respond on $model.")
+                    optionIndex = options.size
+                } catch (e: Exception) {
+                    lastException = e
+                    optionIndex = options.size
                 }
-                val url = "https://generativelanguage.googleapis.com/v1beta/models/$model:generateContent?key=$apiKey"
-                val request = Request.Builder()
-                    .url(url)
-                    .post(body.toString().toRequestBody("application/json".toMediaType()))
-                    .build()
-
-                var retryWithoutThinking = false
-                client.newCall(request).execute().use { response ->
-                    val responseStr = response.body?.string() ?: ""
-                    // A model that rejects the thinking setting gets one more try without it
-                    if (limitThinking && response.code == 400) {
-                        retryWithoutThinking = true
-                        lastException = Exception("Gemini API Error ($model - ${response.code}): $responseStr")
-                        return@use
-                    }
-                    if (!response.isSuccessful) {
-                        lastException = Exception("Gemini API Error ($model - ${response.code}): $responseStr")
-                        return@use
-                    }
-
-                    val responseJson = JSONObject(responseStr)
-                    val candidates = responseJson.optJSONArray("candidates")
-                    if (candidates == null || candidates.length() == 0) {
-                        lastException = Exception("No candidates returned from Gemini API")
-                        return@use
-                    }
-
-                    val firstCandidate = candidates.getJSONObject(0)
-                    val content = firstCandidate.getJSONObject("content")
-                    val parts = content.getJSONArray("parts")
-                    // Thinking models may put a thought-summary part first; take the answer part
-                    val rawText = (0 until parts.length())
-                        .map { parts.getJSONObject(it) }
-                        .lastOrNull { it.has("text") && !it.optBoolean("thought", false) }
-                        ?.getString("text")
-                        ?: parts.getJSONObject(0).getString("text")
-                    return parseEstimationJson(rawText)
-                }
-                if (!retryWithoutThinking) break
-            } catch (e: java.net.UnknownHostException) {
-                return Result.failure(Exception("Comms offline: Unable to resolve Google AI servers. Check device Wi-Fi or mobile data."))
-            } catch (e: java.net.ConnectException) {
-                return Result.failure(Exception("Comms offline: Connection refused. Check device network connection."))
-            } catch (e: java.net.SocketTimeoutException) {
-                lastException = Exception("Comms timeout: Server took too long to respond on $model.")
-                break
-            } catch (e: Exception) {
-                lastException = e
-                break
             }
         }
 
         return Result.failure(lastException ?: Exception("Failed to analyze image with Gemini API"))
     }
 
-    // Gemini 2.x takes a token budget (0 = off); Gemini 3+ takes a thinking level
-    private fun thinkingConfig(model: String): JSONObject =
-        if (model.startsWith("gemini-2")) JSONObject().put("thinkingBudget", 0)
-        else JSONObject().put("thinkingLevel", REASONING_EFFORT)
+    /**
+     * Thinking settings to try, lightest first; null sends none (the model's default).
+     * Gemini 2.x takes a token budget (0 = off); Gemini 3+ takes a thinking level, and only some
+     * models accept "minimal".
+     */
+    private fun thinkingOptions(model: String): List<JSONObject?> =
+        if (model.startsWith("gemini-2")) listOf(JSONObject().put("thinkingBudget", 0), null)
+        else listOf(
+            JSONObject().put("thinkingLevel", "minimal"),
+            JSONObject().put("thinkingLevel", REASONING_EFFORT),
+            null
+        )
 
     // Gemini structured output: guarantees well-formed JSON with every field present
     private fun estimationSchema(): JSONObject {
@@ -317,8 +347,9 @@ class GeminiVisionService(
 
     private fun readAndCompressImage(uri: Uri): String? {
         return try {
-            // Scale down to max 1024x1024 to save bandwidth and speed up processing
-            val maxDimension = 1024
+            // Gemini bills and processes images in 768 px tiles: 768 px keeps a scan to a single
+            // tile, which uploads and analyses faster than 1024 px with no visible loss for food
+            val maxDimension = 768
 
             // Read the size first and decode at a power-of-two reduction, so a 50 MP gallery
             // photo is never fully decoded into memory just to be shrunk
@@ -351,7 +382,7 @@ class GeminiVisionService(
             } else originalBitmap
 
             val outputStream = ByteArrayOutputStream()
-            scaledBitmap.compress(Bitmap.CompressFormat.JPEG, 85, outputStream)
+            scaledBitmap.compress(Bitmap.CompressFormat.JPEG, 82, outputStream)
             val bytes = outputStream.toByteArray()
 
             Base64.getEncoder().encodeToString(bytes)

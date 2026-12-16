@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Option value text: aqua, dark teal on the white selection bar -->
+<selector xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:state_activated="true" android:color="@color/idroid_ink_sub" />
+    <item android:color="@color/idroid_line" />
+</selector>

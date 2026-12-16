@@ -45,7 +45,7 @@
                 android:textSize="12sp"
                 android:fontFamily="@font/share_tech_mono"
                 android:textColor="@color/idroid_cyan_bright"
-                android:background="@drawable/bg_idroid_badge_yellow"
+                android:background="@drawable/bg_idroid_tag"
                 android:paddingHorizontal="8dp"
                 android:paddingVertical="2dp"
                 android:visibility="gone" />

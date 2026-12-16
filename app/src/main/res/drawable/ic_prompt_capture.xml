@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Shutter glyph for the capture prompt; tinted with the button text colour -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="18dp"
+    android:height="18dp"
+    android:viewportWidth="18"
+    android:viewportHeight="18">
+    <path
+        android:strokeColor="#FFFFFFFF"
+        android:strokeWidth="1.6"
+        android:pathData="M9,1.8a7.2,7.2 0,1 1,0 14.4a7.2,7.2 0,1 1,0 -14.4z" />
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M9,5.2a3.8,3.8 0,1 1,0 7.6a3.8,3.8 0,1 1,0 -7.6z" />
+</vector>

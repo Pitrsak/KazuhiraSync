@@ -34,6 +34,18 @@ object RationFormat {
     fun dayAndClock(context: Context, time: ZonedDateTime): String =
         "${dayLabel(time.toLocalDate())} // ${clock(context, time)}"
 
+    /** "today at 12:40", "yesterday at 12:40" or "on Wed 3 Dec at 12:40". */
+    fun loggedPhrase(context: Context, time: ZonedDateTime): String {
+        val date = time.toLocalDate()
+        val today = LocalDate.now()
+        val day = when (date) {
+            today -> "today"
+            today.minusDays(1) -> "yesterday"
+            else -> "on " + DateTimeFormatter.ofPattern("EEE d MMM", Locale.ENGLISH).format(date)
+        }
+        return "$day at ${clock(context, time)}"
+    }
+
     fun kcal(value: Double): String = value.roundToInt().toString()
 
     fun grams(value: Double): String = "${value.roundToInt()}g"

@@ -1,11 +1,26 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- iDroid list row: hairline separator; pressed = white highlight bar -->
+<!-- iDroid list row: hairline separator; selected (activated) = solid white bar, pressed = faint bar -->
 <selector xmlns:android="http://schemas.android.com/apk/res/android"
-    android:exitFadeDuration="@android:integer/config_shortAnimTime">
-    <item android:state_pressed="true">
+    android:enterFadeDuration="140"
+    android:exitFadeDuration="180">
+    <item android:state_activated="true">
         <shape android:shape="rectangle">
             <solid android:color="@color/idroid_btn_primary_bg" />
         </shape>
+    </item>
+    <item android:state_pressed="true">
+        <layer-list>
+            <item>
+                <shape android:shape="rectangle">
+                    <solid android:color="@color/idroid_prompt_pressed" />
+                </shape>
+            </item>
+            <item android:gravity="bottom" android:height="1dp">
+                <shape android:shape="rectangle">
+                    <solid android:color="@color/idroid_border_dim" />
+                </shape>
+            </item>
+        </layer-list>
     </item>
     <item>
         <layer-list>

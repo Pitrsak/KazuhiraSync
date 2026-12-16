@@ -59,4 +59,102 @@
         <item name="android:clickable">true</item>
         <item name="android:focusable">true</item>
     </style>
+
+    <!-- ===================== v2.4 HUD ===================== -->
+
+    <!-- Prompt bar button; MainActivity switches background and text colour per prompt kind -->
+    <style name="IdroidPrompt">
+        <item name="android:layout_width">0dp</item>
+        <item name="android:layout_height">wrap_content</item>
+        <item name="android:layout_weight">1</item>
+        <item name="android:minHeight">48dp</item>
+        <item name="android:minWidth">0dp</item>
+        <item name="android:gravity">center_vertical|start</item>
+        <item name="android:paddingStart">12dp</item>
+        <item name="android:paddingEnd">8dp</item>
+        <item name="android:maxLines">1</item>
+        <item name="android:ellipsize">end</item>
+        <item name="android:textSize">15sp</item>
+        <item name="android:textAllCaps">false</item>
+        <item name="android:fontFamily">@font/rajdhani_semibold</item>
+        <item name="android:textColor">@color/idroid_prompt_text</item>
+        <item name="android:background">@drawable/bg_prompt</item>
+        <item name="android:drawablePadding">8dp</item>
+        <item name="android:stateListAnimator">@animator/idroid_press</item>
+        <item name="android:clickable">true</item>
+        <item name="android:focusable">true</item>
+    </style>
+
+    <!-- CONFIG options list -->
+    <style name="IdroidOptionRow">
+        <item name="android:layout_width">match_parent</item>
+        <item name="android:layout_height">wrap_content</item>
+        <item name="android:orientation">horizontal</item>
+        <item name="android:gravity">center_vertical</item>
+        <item name="android:minHeight">48dp</item>
+        <item name="android:paddingStart">10dp</item>
+        <item name="android:paddingEnd">10dp</item>
+        <item name="android:background">@drawable/bg_idroid_row</item>
+        <item name="android:clickable">true</item>
+        <item name="android:focusable">true</item>
+    </style>
+
+    <style name="IdroidOptionLabel">
+        <item name="android:layout_width">wrap_content</item>
+        <item name="android:layout_height">wrap_content</item>
+        <item name="android:textSize">15sp</item>
+        <item name="android:fontFamily">@font/rajdhani_semibold</item>
+        <item name="android:textColor">@color/idroid_row_text</item>
+        <item name="android:duplicateParentState">true</item>
+    </style>
+
+    <style name="IdroidOptionValue">
+        <item name="android:layout_width">0dp</item>
+        <item name="android:layout_height">wrap_content</item>
+        <item name="android:layout_weight">1</item>
+        <item name="android:layout_marginStart">12dp</item>
+        <item name="android:gravity">end</item>
+        <item name="android:maxLines">1</item>
+        <item name="android:ellipsize">end</item>
+        <item name="android:textSize">14sp</item>
+        <item name="android:fontFamily">@font/rajdhani_medium</item>
+        <item name="android:textColor">@color/idroid_option_value</item>
+        <item name="android:duplicateParentState">true</item>
+    </style>
+
+    <style name="IdroidOptionDetail">
+        <item name="android:layout_width">match_parent</item>
+        <item name="android:layout_height">wrap_content</item>
+        <item name="android:orientation">vertical</item>
+        <item name="android:background">@drawable/bg_idroid_detail</item>
+        <item name="android:paddingStart">22dp</item>
+        <item name="android:paddingEnd">10dp</item>
+        <item name="android:paddingTop">4dp</item>
+        <item name="android:paddingBottom">8dp</item>
+        <item name="android:visibility">gone</item>
+    </style>
+
+    <style name="IdroidOptionHelp">
+        <item name="android:layout_width">match_parent</item>
+        <item name="android:layout_height">wrap_content</item>
+        <item name="android:paddingTop">4dp</item>
+        <item name="android:paddingBottom">2dp</item>
+        <item name="android:textSize">13sp</item>
+        <item name="android:lineSpacingMultiplier">1.1</item>
+        <item name="android:fontFamily">@font/rajdhani_medium</item>
+        <item name="android:textColor">@color/idroid_text_sub</item>
+    </style>
+
+    <style name="IdroidField">
+        <item name="android:layout_width">match_parent</item>
+        <item name="android:layout_height">wrap_content</item>
+        <item name="android:minHeight">48dp</item>
+        <item name="android:maxLines">1</item>
+        <item name="android:textSize">15sp</item>
+        <item name="android:fontFamily">@font/rajdhani_medium</item>
+        <item name="android:textColor">@color/idroid_text_main</item>
+        <item name="android:textColorHint">@color/idroid_text_faint</item>
+        <item name="android:backgroundTint">@color/idroid_cyan</item>
+        <item name="android:importantForAutofill">no</item>
+    </style>
 </resources>

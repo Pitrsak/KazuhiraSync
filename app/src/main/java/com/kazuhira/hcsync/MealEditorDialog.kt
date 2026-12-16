@@ -129,7 +129,7 @@ class MealEditorDialog(
                 tvConfidence.visibility = View.VISIBLE
                 tvConfidence.text = "CONF // ${confidence.uppercase(Locale.ENGLISH)}"
                 tvConfidence.setTextColor(ContextCompat.getColor(activity, if (low) R.color.idroid_warn else R.color.idroid_cyan_bright))
-                tvConfidence.setBackgroundResource(if (low) R.drawable.bg_idroid_warn_badge else R.drawable.bg_idroid_badge_yellow)
+                tvConfidence.setBackgroundResource(if (low) R.drawable.bg_idroid_warn_badge else R.drawable.bg_idroid_tag)
             }
         }
         var notes = initial.notes

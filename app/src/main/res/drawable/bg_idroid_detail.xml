@@ -1,14 +1,14 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Footer strip inside a data tile ("Total Development Grade 393") -->
+<!-- Opened ration / option: faint lift under the white selection bar -->
 <layer-list xmlns:android="http://schemas.android.com/apk/res/android">
     <item>
         <shape android:shape="rectangle">
-            <solid android:color="@color/idroid_data_card_band" />
+            <solid android:color="@color/idroid_detail_bg" />
         </shape>
     </item>
-    <item android:gravity="top" android:height="1dp">
+    <item android:gravity="bottom" android:height="1dp">
         <shape android:shape="rectangle">
-            <solid android:color="@color/idroid_data_card_text_dim" />
+            <solid android:color="@color/idroid_border_dim" />
         </shape>
     </item>
 </layer-list>

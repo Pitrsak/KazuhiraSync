@@ -41,6 +41,17 @@
     <color name="idroid_warn">#FF8A5B</color>         <!-- MGSV alert orange, used only for sync warnings -->
     <color name="idroid_warn_bg">#33FF8A5B</color>
 
+    <!-- v2.4 iDroid tokens: ink on the white selection bar, aqua hairline text, panel glass -->
+    <color name="idroid_ink">#0B2C37</color>
+    <color name="idroid_ink_sub">#2F5A66</color>
+    <color name="idroid_line">#7FC6D4</color>
+    <color name="idroid_glass">#9E0E3946</color>
+    <color name="idroid_list_bg">#8006202A</color>
+    <color name="idroid_detail_bg">#0FEAF6F8</color>
+    <color name="idroid_band">#14EAF6F8</color>
+    <color name="idroid_prompt_bg">#8C06202A</color>
+    <color name="idroid_prompt_pressed">#40EAF6F8</color>
+
     <!-- Borders & Dividers: thin translucent white rules -->
     <color name="idroid_border">#59FFFFFF</color>
     <color name="idroid_border_glow">#B3FFFFFF</color>

@@ -1,23 +1,15 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Day separator band in the ration log -->
+<!-- Day band in the ration log: day | total -->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
     android:orientation="horizontal"
     android:gravity="center_vertical"
     android:background="@drawable/bg_idroid_section_band"
-    android:paddingStart="8dp"
-    android:paddingEnd="8dp"
-    android:paddingTop="3dp"
-    android:paddingBottom="3dp">
-
-    <TextView
-        android:layout_width="wrap_content"
-        android:layout_height="wrap_content"
-        android:text="◆"
-        android:textSize="9sp"
-        android:textColor="@color/idroid_text_main"
-        android:layout_marginEnd="8dp" />
+    android:paddingStart="10dp"
+    android:paddingEnd="10dp"
+    android:paddingTop="4dp"
+    android:paddingBottom="4dp">
 
     <TextView
         android:id="@+id/tvDayLabel"
@@ -27,14 +19,14 @@
         android:text="TODAY"
         android:textSize="12sp"
         android:fontFamily="@font/rajdhani_bold"
-        android:letterSpacing="0.1"
+        android:letterSpacing="0.08"
         android:textColor="@color/idroid_text_main" />
 
     <TextView
         android:id="@+id/tvDayTotal"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
-        android:text="1840 KCAL"
+        android:text="1840 kcal"
         android:textSize="12sp"
         android:fontFamily="@font/share_tech_mono"
         android:textColor="@color/idroid_text_main" />
