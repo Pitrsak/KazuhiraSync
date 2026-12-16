@@ -39,11 +39,12 @@ class IdroidOverlayView @JvmOverloads constructor(
             val lr = 0.2126f
             val lg = 0.7152f
             val lb = 0.0722f
-            // Luminance mapped onto a teal ramp (R low, G/B high), lifted blacks
+            // Luminance mapped onto a deep teal ramp (R low, G/B high). Kept dark so the white HUD text
+            // still reads when the camera faces a bright window or table
             val matrix = ColorMatrix(floatArrayOf(
-                lr * 0.45f, lg * 0.45f, lb * 0.45f, 0f, 10f,
-                lr * 0.80f, lg * 0.80f, lb * 0.80f, 0f, 38f,
-                lr * 0.88f, lg * 0.88f, lb * 0.88f, 0f, 50f,
+                lr * 0.30f, lg * 0.30f, lb * 0.30f, 0f, 6f,
+                lr * 0.55f, lg * 0.55f, lb * 0.55f, 0f, 22f,
+                lr * 0.62f, lg * 0.62f, lb * 0.62f, 0f, 30f,
                 0f, 0f, 0f, 1f, 0f
             ))
             view.setRenderEffect(

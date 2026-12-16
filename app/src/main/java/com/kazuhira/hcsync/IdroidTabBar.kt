@@ -5,7 +5,7 @@ import android.animation.ValueAnimator
 import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Paint
-import android.graphics.Path
+import android.graphics.RectF
 import android.os.Bundle
 import android.util.AttributeSet
 import android.util.TypedValue
@@ -13,13 +13,14 @@ import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
 import android.view.View
 import android.view.accessibility.AccessibilityNodeInfo
+import android.view.animation.DecelerateInterpolator
 import androidx.core.content.ContextCompat
 import androidx.core.content.res.ResourcesCompat
 
 /**
- * The iDroid tab strip ("MISSIONS | MAP | MOTHER BASE"): idle tabs are open-bottomed hairline
- * frames; the active tab is a raised solid white block with dark text. Switching tabs snaps the
- * block to the new tab, where it flickers on.
+ * The iDroid tab strip ("MISSIONS | MAP | MOTHER BASE"): every tab is the same rounded box with its
+ * label centred. Idle tabs are hairline outlines; the active tab is filled white with dark text.
+ * Switching tabs crossfades the fill from the old tab to the new one.
  */
 class IdroidTabBar @JvmOverloads constructor(
     context: Context,
@@ -33,24 +34,27 @@ class IdroidTabBar @JvmOverloads constructor(
             invalidate()
         }
 
-    /** The raised tab. Changing it snaps the white block over and flickers it on. */
+    /** The selected tab. Changing it moves the white fill over with a short crossfade. */
     var activeIndex = 0
         set(value) {
             if (field == value) return
+            previousIndex = field
             field = value
-            flickerBlock()
+            crossfade()
             contentDescription = "${tabs.getOrNull(value)?.lowercase()?.replaceFirstChar { it.titlecase() }} tab selected"
         }
 
     /** Invoked with the tapped tab index. */
     var onTabClick: ((Int) -> Unit)? = null
 
-    /** Opacity of the white block while it flickers on; 1 at rest. */
-    private var blockAlpha = 1f
-    private var flickerAnimator: ValueAnimator? = null
+    /** 0 = fill still on [previousIndex], 1 = fill fully on [activeIndex]. */
+    private var fillProgress = 1f
+    private var previousIndex = -1
+    private var fadeAnimator: ValueAnimator? = null
     private var pressedIndex = -1
 
     private val density = resources.displayMetrics.density
+    private val radius = resources.getDimension(R.dimen.idroid_radius_control)
     private fun sp(value: Float) =
         TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, value, resources.displayMetrics)
 
@@ -59,27 +63,23 @@ class IdroidTabBar @JvmOverloads constructor(
         style = Paint.Style.STROKE
         strokeWidth = 1f * density
     }
-    private val baselinePaint = Paint().apply {
-        color = ContextCompat.getColor(context, R.color.idroid_border_dim)
-        strokeWidth = 1f * density
-    }
-    private val blockPaint = Paint().apply {
+    private val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = ContextCompat.getColor(context, R.color.idroid_btn_primary_bg)
     }
-    private val pressPaint = Paint().apply {
+    private val pressPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = ContextCompat.getColor(context, R.color.idroid_prompt_pressed)
     }
     private val labelPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         typeface = ResourcesCompat.getFont(context, R.font.rajdhani_bold)
-        textSize = sp(12.5f)
-        letterSpacing = 0.14f
+        textSize = sp(13f)
+        letterSpacing = 0.12f
         textAlign = Paint.Align.CENTER
     }
     private val idleText = ContextCompat.getColor(context, R.color.idroid_line)
     private val activeText = ContextCompat.getColor(context, R.color.idroid_ink)
     private val argb = ArgbEvaluator()
-    private val blockFullAlpha = blockPaint.alpha
-    private val path = Path()
+    private val fillFullAlpha = fillPaint.alpha
+    private val box = RectF()
 
     init {
         isClickable = true
@@ -90,56 +90,51 @@ class IdroidTabBar @JvmOverloads constructor(
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
         setMeasuredDimension(
             getDefaultSize(suggestedMinimumWidth, widthMeasureSpec),
-            resolveSize((44f * density).toInt(), heightMeasureSpec)
+            resolveSize((40f * density).toInt(), heightMeasureSpec)
         )
     }
 
     private fun tabLeft(i: Int): Float = width.toFloat() * i / tabs.size
 
-    override fun onDraw(canvas: Canvas) {
-        if (tabs.isEmpty() || width == 0) return
-        val w = width.toFloat()
-        val h = height.toFloat()
-        val gap = 4f * density
-        val bottom = h - 1f * density
-        val idleTop = 12f * density
-        val activeTop = 2f * density
-
-        tabs.forEachIndexed { i, label ->
-            val left = tabLeft(i) + gap / 2f
-            val right = tabLeft(i + 1) - gap / 2f
-            val active = i == activeIndex
-            if (active) {
-                blockPaint.alpha = (blockFullAlpha * blockAlpha).toInt()
-                canvas.drawRect(left, activeTop, right, bottom, blockPaint)
-            } else {
-                if (i == pressedIndex) canvas.drawRect(left, idleTop, right, bottom, pressPaint)
-                // Open-bottomed frame
-                path.reset()
-                path.moveTo(left, bottom)
-                path.lineTo(left, idleTop)
-                path.lineTo(right, idleTop)
-                path.lineTo(right, bottom)
-                canvas.drawPath(path, framePaint)
-            }
-            labelPaint.color = if (active) argb.evaluate(blockAlpha, idleText, activeText) as Int else idleText
-            val top = if (active) activeTop else idleTop
-            canvas.drawText(label, (left + right) / 2f, (top + bottom) / 2f + labelPaint.textSize * 0.36f, labelPaint)
-        }
-
-        canvas.drawLine(0f, h - 0.5f * density, w, h - 0.5f * density, baselinePaint)
+    /** How much of the white fill tab [i] carries right now. */
+    private fun fillOf(i: Int): Float = when (i) {
+        activeIndex -> fillProgress
+        previousIndex -> 1f - fillProgress
+        else -> 0f
     }
 
-    private fun flickerBlock() {
-        flickerAnimator?.cancel()
-        blockAlpha = 1f
+    override fun onDraw(canvas: Canvas) {
+        if (tabs.isEmpty() || width == 0) return
+        val gap = 6f * density
+        val inset = framePaint.strokeWidth / 2f
+        val top = 2f * density + inset
+        val bottom = height - 2f * density - inset
+
+        tabs.forEachIndexed { i, label ->
+            box.set(tabLeft(i) + gap / 2f, top, tabLeft(i + 1) - gap / 2f, bottom)
+            val fill = fillOf(i)
+            if (i == pressedIndex && fill < 1f) canvas.drawRoundRect(box, radius, radius, pressPaint)
+            if (fill < 1f) canvas.drawRoundRect(box, radius, radius, framePaint)
+            if (fill > 0f) {
+                fillPaint.alpha = (fillFullAlpha * fill).toInt()
+                canvas.drawRoundRect(box, radius, radius, fillPaint)
+            }
+            labelPaint.color = argb.evaluate(fill, idleText, activeText) as Int
+            val fm = labelPaint.fontMetrics
+            canvas.drawText(label, box.centerX(), box.centerY() - (fm.ascent + fm.descent) / 2f, labelPaint)
+        }
+    }
+
+    private fun crossfade() {
+        fadeAnimator?.cancel()
+        fillProgress = 1f
         if (IdroidMotion.enabled && isLaidOut) {
-            val frames = floatArrayOf(0f, 1f, 0.3f, 1f)
-            flickerAnimator = ValueAnimator.ofFloat(0f, 1f).apply {
-                duration = 120
+            fillProgress = 0f
+            fadeAnimator = ValueAnimator.ofFloat(0f, 1f).apply {
+                duration = 140
+                interpolator = DecelerateInterpolator()
                 addUpdateListener {
-                    val step = ((it.animatedValue as Float) * frames.size).toInt().coerceAtMost(frames.size - 1)
-                    blockAlpha = frames[step]
+                    fillProgress = it.animatedValue as Float
                     invalidate()
                 }
                 start()
@@ -189,7 +184,7 @@ class IdroidTabBar @JvmOverloads constructor(
     }
 
     override fun onDetachedFromWindow() {
-        flickerAnimator?.cancel()
+        fadeAnimator?.cancel()
         super.onDetachedFromWindow()
     }
 }

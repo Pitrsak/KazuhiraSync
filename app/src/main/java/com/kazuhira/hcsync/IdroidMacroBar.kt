@@ -34,8 +34,8 @@ class IdroidMacroBar @JvmOverloads constructor(
         color = ContextCompat.getColor(context, R.color.idroid_text_main)
         textAlign = Paint.Align.RIGHT
     }
-    private val trackPaint = Paint().apply { color = ContextCompat.getColor(context, R.color.idroid_border_dim) }
-    private val fillPaint = Paint().apply { color = ContextCompat.getColor(context, R.color.idroid_text_main) }
+    private val trackPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = ContextCompat.getColor(context, R.color.idroid_border_dim) }
+    private val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = ContextCompat.getColor(context, R.color.idroid_text_main) }
 
     private var label = ""
     private var value = ""
@@ -66,7 +66,8 @@ class IdroidMacroBar @JvmOverloads constructor(
         val right = w - 46f * density
         if (right <= left) return
         val half = 2f * density
-        canvas.drawRect(left, cy - half, right, cy + half, trackPaint)
-        canvas.drawRect(left, cy - half, left + (right - left) * share, cy + half, fillPaint)
+        canvas.drawRoundRect(left, cy - half, right, cy + half, half, half, trackPaint)
+        val end = left + (right - left) * share.coerceIn(0f, 1f)
+        if (end - left >= half * 2f) canvas.drawRoundRect(left, cy - half, end, cy + half, half, half, fillPaint)
     }
 }

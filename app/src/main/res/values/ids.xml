@@ -1,5 +1,0 @@
-<?xml version="1.0" encoding="utf-8"?>
-<resources>
-    <!-- Running flicker animator, kept on the view so a new one can cancel it -->
-    <item name="idroid_flicker" type="id" />
-</resources>

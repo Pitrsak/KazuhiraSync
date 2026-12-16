@@ -1,13 +1,17 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Selectable tactical chip (meal type selector): selected = iDroid white highlight bar -->
-<selector xmlns:android="http://schemas.android.com/apk/res/android">
+<!-- Selectable chip (meal type selector): selected = white bar -->
+<selector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:enterFadeDuration="120"
+    android:exitFadeDuration="120">
     <item android:state_selected="true">
         <shape android:shape="rectangle">
+            <corners android:radius="@dimen/idroid_radius_control" />
             <solid android:color="@color/idroid_btn_primary_bg" />
         </shape>
     </item>
     <item>
         <shape android:shape="rectangle">
+            <corners android:radius="@dimen/idroid_radius_control" />
             <solid android:color="@color/idroid_cyan_badge_bg" />
             <stroke android:width="1dp" android:color="@color/idroid_border_dim" />
         </shape>

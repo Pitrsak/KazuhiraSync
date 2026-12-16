@@ -12,7 +12,7 @@ import kotlin.math.min
 
 /**
  * Viewfinder on the SCAN tab: four corner brackets framing the plate, with a caption underneath.
- * [lockIn] flickers the brackets on, like an iDroid marker appearing; they never move or scale.
+ * [lockIn] fades the brackets in, like an iDroid marker appearing; they never move or scale.
  */
 class IdroidReticleView @JvmOverloads constructor(
     context: Context,
@@ -46,7 +46,7 @@ class IdroidReticleView @JvmOverloads constructor(
         contentDescription = caption
     }
 
-    fun lockIn() = IdroidMotion.flickerIn(this)
+    fun lockIn(delay: Long = 0) = IdroidMotion.fadeIn(this, duration = 220, delay = delay)
 
     override fun onDraw(canvas: Canvas) {
         val w = width.toFloat()

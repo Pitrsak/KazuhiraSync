@@ -5,12 +5,14 @@ import android.animation.ValueAnimator
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.text.Editable
 import android.text.TextWatcher
 import android.util.Size
 import android.view.HapticFeedbackConstants
 import android.view.LayoutInflater
+import android.view.RoundedCorner
 import android.view.View
 import android.view.animation.DecelerateInterpolator
 import android.view.inputmethod.InputMethodManager
@@ -41,6 +43,7 @@ import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.accessibility.AccessibilityNodeInfoCompat
 import androidx.core.view.updatePadding
+import androidx.core.content.res.ResourcesCompat
 import androidx.core.widget.TextViewCompat
 import androidx.health.connect.client.HealthConnectClient
 import androidx.health.connect.client.PermissionController
@@ -98,6 +101,8 @@ class MainActivity : AppCompatActivity() {
     private lateinit var tabBar: IdroidTabBar
     private lateinit var panels: List<View>
     private lateinit var reticle: IdroidReticleView
+    private lateinit var hudFrame: IdroidProjectionFrame
+    private lateinit var panelHost: IdroidProjectionFrame
     private lateinit var tvTodayCount: TextView
     private lateinit var tvTodayCalories: TextView
     private lateinit var tvTodayMacros: TextView
@@ -107,6 +112,9 @@ class MainActivity : AppCompatActivity() {
     private lateinit var statusText: TextView
     private lateinit var promptBar: LinearLayout
     private lateinit var promptButtons: List<TextView>
+    /** Bottom outer corner of the prompt bar, matched to the screen's own rounding when Android reports it. */
+    private var promptOuterRadius = 0f
+    private var shownPrompts: Array<out Prompt> = emptyArray()
 
     // CONFIG panel
     private lateinit var optProvider: View
@@ -206,7 +214,7 @@ class MainActivity : AppCompatActivity() {
 
         refreshHistoryList()
         statusText.text = scanDescription()
-        if (savedInstanceState == null) playBootSequence() else reticle.lockIn()
+        if (savedInstanceState == null) playBootSequence() else reticle.lockIn(delay = 0)
 
         handleIncomingIntent(intent)
     }
@@ -217,7 +225,11 @@ class MainActivity : AppCompatActivity() {
         hud = findViewById(R.id.layoutIdroidUi)
         tvOpticalStatus = findViewById(R.id.tvOpticalStatus)
         tabBar = findViewById(R.id.tabBar)
+        hudFrame = findViewById(R.id.hudFrame)
+        panelHost = findViewById(R.id.panelHost)
         panels = listOf(findViewById(R.id.panelScan), findViewById(R.id.panelLog), findViewById(R.id.panelConfig))
+        // Square list rows are clipped to the rounded wells they sit in
+        panels.drop(1).forEach { it.clipToOutline = true }
         reticle = findViewById(R.id.reticleView)
         tvTodayCount = findViewById(R.id.tvTodayCount)
         tvTodayCalories = findViewById(R.id.tvTodayCalories)
@@ -228,6 +240,8 @@ class MainActivity : AppCompatActivity() {
         statusText = findViewById(R.id.statusText)
         promptBar = findViewById(R.id.promptBar)
         promptButtons = listOf(findViewById(R.id.btnPromptA), findViewById(R.id.btnPromptB), findViewById(R.id.btnPromptC))
+        promptOuterRadius = resources.getDimension(R.dimen.idroid_radius_control)
+        promptBar.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> promptBar.post { matchScreenCorners() } }
 
         optProvider = findViewById(R.id.optProvider)
         optModel = findViewById(R.id.optModel)
@@ -347,21 +361,50 @@ class MainActivity : AppCompatActivity() {
         showPanel(from, to)
     }
 
-    /** Panels swap at once and the new one flickers on, like switching iDroid tabs with L1 / R1. */
+    /** Panels swap at once and the new one is projected top to bottom, like the iDroid changing pages. */
     private fun showPanel(from: View, to: View) {
+        if (from === to) return
         from.visibility = View.GONE
         to.visibility = View.VISIBLE
-        IdroidMotion.flickerIn(to)
+        panelHost.project(260)
     }
 
-    /** Opening the iDroid: the whole projection flickers on, then the reticle appears on the plate. */
+    /** Opening the iDroid: the projection sweeps down the screen once, then the reticle fades onto the plate. */
     private fun playBootSequence() {
-        IdroidMotion.powerOn(hud)
+        hudFrame.project(420)
         reticle.alpha = 0f
-        hud.postDelayed({ reticle.lockIn() }, if (IdroidMotion.enabled) 380L else 0L)
+        reticle.lockIn(delay = if (IdroidMotion.enabled) 300L else 0L)
+    }
+
+    /**
+     * Android 12+ reports the radius of each rounded screen corner. The prompt bar's outer bottom corners
+     * use that radius minus the gap to the screen edge, so the buttons run parallel to the bezel on any
+     * phone. Older versions keep the regular control radius.
+     */
+    private fun matchScreenCorners() {
+        val base = resources.getDimension(R.dimen.idroid_radius_control)
+        var radius = base
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            val corner = promptBar.rootWindowInsets?.getRoundedCorner(RoundedCorner.POSITION_BOTTOM_LEFT)
+            val root = window.decorView
+            if (corner != null && corner.radius > 0 && root.height > 0) {
+                val loc = IntArray(2)
+                promptBar.getLocationInWindow(loc)
+                val gapX = loc[0].toFloat()
+                val gapY = (root.height - loc[1] - promptBar.height).toFloat()
+                radius = (corner.radius - max(gapX, gapY)).coerceIn(base, 28 * resources.displayMetrics.density)
+            }
+        }
+        if (radius != promptOuterRadius) {
+            promptOuterRadius = radius
+            if (shownPrompts.isNotEmpty()) setPrompts(*shownPrompts)
+        }
     }
 
     private fun setPrompts(vararg prompts: Prompt) {
+        shownPrompts = prompts
+        val inner = resources.getDimension(R.dimen.idroid_radius_control)
+        val last = minOf(prompts.size, promptButtons.size) - 1
         promptButtons.forEachIndexed { i, button ->
             val prompt = prompts.getOrNull(i)
             if (prompt == null) {
@@ -372,12 +415,24 @@ class MainActivity : AppCompatActivity() {
             button.visibility = View.VISIBLE
             button.text = prompt.label
             button.isEnabled = prompt.enabled
-            button.setBackgroundResource(
+            // top-left, top-right, bottom-right, bottom-left: only the corners facing the bezel follow it
+            val radii = floatArrayOf(
+                inner, inner,
+                if (i == last) promptOuterRadius else inner,
+                if (i == 0) promptOuterRadius else inner
+            )
+            button.background = IdroidShapes.prompt(
+                this,
                 when (prompt.kind) {
-                    PromptKind.PRIMARY -> R.drawable.bg_prompt_primary
-                    PromptKind.ALERT -> R.drawable.bg_prompt_alert
-                    PromptKind.NORMAL -> R.drawable.bg_prompt
-                }
+                    PromptKind.PRIMARY -> IdroidShapes.Kind.PRIMARY
+                    PromptKind.ALERT -> IdroidShapes.Kind.ALERT
+                    PromptKind.NORMAL -> IdroidShapes.Kind.NORMAL
+                },
+                radii
+            )
+            // Dark text on the white button needs the heavier cut to stay legible on a glossy screen
+            button.typeface = ResourcesCompat.getFont(
+                this, if (prompt.kind == PromptKind.PRIMARY) R.font.rajdhani_bold else R.font.rajdhani_semibold
             )
             button.setTextColor(
                 ContextCompat.getColorStateList(
@@ -1077,7 +1132,7 @@ class MainActivity : AppCompatActivity() {
         openOption = row
         row.isActivated = true
         detail.visibility = View.VISIBLE
-        IdroidMotion.flickerIn(detail)
+        IdroidMotion.fadeIn(detail)
         statusText.text = when (row) {
             optProvider -> "Pick where scans are sent. Both use the same Gemini models."
             optModel -> "Choose the model Kaz uses to read your meals. Flash-Lite answers fastest."

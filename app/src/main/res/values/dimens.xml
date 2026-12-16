@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Corner radii by hierarchy: windows > panels > controls > tags. Rows inside a panel stay
+         square and are clipped by the panel. The outer corners of the bottom prompt buttons follow
+         the screen's own corner radius where Android reports it (MainActivity). -->
+    <dimen name="idroid_radius_window">14dp</dimen>
+    <dimen name="idroid_radius_panel">10dp</dimen>
+    <dimen name="idroid_radius_control">7dp</dimen>
+    <dimen name="idroid_radius_tag">4dp</dimen>
+</resources>

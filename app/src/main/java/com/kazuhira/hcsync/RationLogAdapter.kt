@@ -84,11 +84,12 @@ class RationLogAdapter(private val context: Context) : BaseAdapter() {
 
     private fun bindMeal(item: LocalMealRecord, view: View): View {
         val density = context.resources.displayMetrics.density
-        // A ration that was just logged or amended flickers in once
+        // A ration that was just logged or amended fades in once; recycled rows are always fully drawn
         if (item.id == highlightId) {
             highlightId = null
-            IdroidMotion.flickerIn(view, delay = 80)
-        } else if (view.getTag(R.id.idroid_flicker) == null) {
+            IdroidMotion.fadeIn(view, duration = 220, delay = 80)
+        } else {
+            view.animate().cancel()
             view.alpha = 1f
         }
 
@@ -135,7 +136,7 @@ class RationLogAdapter(private val context: Context) : BaseAdapter() {
         )
         if (animateDetailFor == item.id) {
             animateDetailFor = null
-            IdroidMotion.flickerIn(detail)
+            IdroidMotion.fadeIn(detail)
         }
 
         val proteinKcal = item.proteinG * 4

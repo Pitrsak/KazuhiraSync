@@ -24,6 +24,14 @@
         android:layout_height="match_parent" />
 
     <!-- ===================== HUD (tilts as one piece with the gyroscope) ===================== -->
+    <!-- Projection frame: draws the HUD in from top to bottom when the app opens -->
+    <com.kazuhira.hcsync.IdroidProjectionFrame
+        android:id="@+id/hudFrame"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:clipChildren="false"
+        android:clipToPadding="false">
+
     <LinearLayout
         android:id="@+id/layoutIdroidUi"
         android:layout_width="match_parent"
@@ -73,7 +81,7 @@
             android:layout_marginBottom="10dp" />
 
         <!-- ===================== Panels ===================== -->
-        <FrameLayout
+        <com.kazuhira.hcsync.IdroidProjectionFrame
             android:id="@+id/panelHost"
             android:layout_width="match_parent"
             android:layout_height="0dp"
@@ -267,7 +275,7 @@
                     </LinearLayout>
                 </LinearLayout>
             </ScrollView>
-        </FrameLayout>
+        </com.kazuhira.hcsync.IdroidProjectionFrame>
 
         <!-- Analysis progress: a hairline above the description line -->
         <ProgressBar
@@ -308,6 +316,8 @@
             <TextView android:id="@+id/btnPromptC" style="@style/IdroidPrompt" android:layout_marginStart="6dp" />
         </LinearLayout>
     </LinearLayout>
+
+    </com.kazuhira.hcsync.IdroidProjectionFrame>
 
     <!-- Interference line that buzzes up the projection, above the HUD like in the game -->
     <com.kazuhira.hcsync.IdroidRollLineView
