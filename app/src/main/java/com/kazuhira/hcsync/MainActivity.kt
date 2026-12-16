@@ -430,6 +430,9 @@ class MainActivity : AppCompatActivity() {
                 },
                 radii
             )
+            // View.setBackground applies the state before attaching the drawable's callback, so the
+            // state fade would never run and the fill would stay transparent. Settle it at once.
+            button.jumpDrawablesToCurrentState()
             // Dark text on the white button needs the heavier cut to stay legible on a glossy screen
             button.typeface = ResourcesCompat.getFont(
                 this, if (prompt.kind == PromptKind.PRIMARY) R.font.rajdhani_bold else R.font.rajdhani_semibold
