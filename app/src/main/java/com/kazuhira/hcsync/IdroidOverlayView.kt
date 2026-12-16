@@ -6,7 +6,7 @@ import android.graphics.*
 import android.os.Build
 import android.util.AttributeSet
 import android.view.View
-import android.view.animation.AccelerateDecelerateInterpolator
+import android.view.animation.LinearInterpolator
 import androidx.core.content.ContextCompat
 import kotlin.random.Random
 
@@ -68,6 +68,9 @@ class IdroidOverlayView @JvmOverloads constructor(
     }
     private val gridSpacing = 14f * resources.displayMetrics.density
     private val dotRadius = 0.8f * resources.displayMetrics.density
+    // Dot grid and scanlines are tiled pattern paints, so a frame of the scan sweep is a few fills
+    private val gridPaint = Paint()
+    private val linesPaint = Paint()
     private val bandPaint = Paint()
     private val zonePaint = Paint()
     private val vignettePaint = Paint(Paint.ANTI_ALIAS_FLAG)
@@ -96,9 +99,9 @@ class IdroidOverlayView @JvmOverloads constructor(
             sweepAnimator = null
             if (value && ValueAnimator.areAnimatorsEnabled()) {
                 sweepAnimator = ValueAnimator.ofFloat(0f, 1f).apply {
-                    duration = 1600
+                    duration = 1800
                     repeatCount = ValueAnimator.INFINITE
-                    interpolator = AccelerateDecelerateInterpolator()
+                    interpolator = LinearInterpolator()
                     addUpdateListener {
                         sweepPhase = it.animatedValue as Float
                         invalidate()
@@ -130,6 +133,19 @@ class IdroidOverlayView @JvmOverloads constructor(
 
     init {
         initNoiseShader()
+        initPatternShaders()
+    }
+
+    private fun initPatternShaders() {
+        val cell = gridSpacing.toInt().coerceAtLeast(4)
+        val gridTile = Bitmap.createBitmap(cell, cell, Bitmap.Config.ARGB_8888)
+        Canvas(gridTile).drawCircle(cell / 2f, cell / 2f, dotRadius, dotPaint)
+        gridPaint.shader = BitmapShader(gridTile, Shader.TileMode.REPEAT, Shader.TileMode.REPEAT)
+
+        val step = (3f * resources.displayMetrics.density).toInt().coerceAtLeast(2)
+        val lineTile = Bitmap.createBitmap(1, step, Bitmap.Config.ARGB_8888)
+        lineTile.setPixel(0, 0, scanlinePaint.color)
+        linesPaint.shader = BitmapShader(lineTile, Shader.TileMode.REPEAT, Shader.TileMode.REPEAT)
     }
 
     private fun initNoiseShader() {
@@ -202,22 +218,8 @@ class IdroidOverlayView @JvmOverloads constructor(
         canvas.drawRect(0f, 0f, w, h, zonePaint)
         noisePaint?.let { canvas.drawRect(0f, 0f, w, h, it) }
 
-        var gx = gridSpacing / 2f
-        while (gx < w) {
-            var gy = gridSpacing / 2f
-            while (gy < h) {
-                canvas.drawCircle(gx, gy, dotRadius, dotPaint)
-                gy += gridSpacing
-            }
-            gx += gridSpacing
-        }
-
-        val step = 3f * resources.displayMetrics.density
-        var y = 0f
-        while (y < h) {
-            canvas.drawLine(0f, y, w, y, scanlinePaint)
-            y += step
-        }
+        canvas.drawRect(0f, 0f, w, h, gridPaint)
+        canvas.drawRect(0f, 0f, w, h, linesPaint)
 
         canvas.drawRect(0f, 0f, w, h, vignettePaint)
 

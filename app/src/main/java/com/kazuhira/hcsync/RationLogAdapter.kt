@@ -4,7 +4,6 @@ import android.content.Context
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
-import android.view.animation.DecelerateInterpolator
 import android.widget.BaseAdapter
 import android.widget.TextView
 import androidx.core.content.ContextCompat
@@ -85,23 +84,12 @@ class RationLogAdapter(private val context: Context) : BaseAdapter() {
 
     private fun bindMeal(item: LocalMealRecord, view: View): View {
         val density = context.resources.displayMetrics.density
-        // Recycled rows may still be mid-animation from a previous ration
-        view.animate().cancel()
-        view.alpha = 1f
-        view.translationX = 0f
+        // A ration that was just logged or amended flickers in once
         if (item.id == highlightId) {
             highlightId = null
-            if (android.animation.ValueAnimator.areAnimatorsEnabled()) {
-                view.alpha = 0f
-                view.translationX = -16f * density
-                view.animate()
-                    .alpha(1f)
-                    .translationX(0f)
-                    .setStartDelay(120)
-                    .setDuration(340)
-                    .setInterpolator(DecelerateInterpolator())
-                    .start()
-            }
+            IdroidMotion.flickerIn(view, delay = 80)
+        } else if (view.getTag(R.id.idroid_flicker) == null) {
+            view.alpha = 1f
         }
 
         val selected = item.id == selectedId
@@ -145,16 +133,18 @@ class RationLogAdapter(private val context: Context) : BaseAdapter() {
             RationFormat.timeColumnWidthPx(context) + (20 * density).toInt(),
             detail.paddingTop, detail.paddingEnd, detail.paddingBottom
         )
-        val opening = animateDetailFor == item.id
-        animateDetailFor = null
+        if (animateDetailFor == item.id) {
+            animateDetailFor = null
+            IdroidMotion.flickerIn(detail)
+        }
 
         val proteinKcal = item.proteinG * 4
         val carbKcal = item.carbG * 4
         val fatKcal = item.fatG * 9
         val energy = (proteinKcal + carbKcal + fatKcal).takeIf { it > 0 } ?: 1.0
-        view.findViewById<IdroidMacroBar>(R.id.barProtein).set("Protein", item.proteinG, (proteinKcal / energy).toFloat(), opening)
-        view.findViewById<IdroidMacroBar>(R.id.barCarbs).set("Carbs", item.carbG, (carbKcal / energy).toFloat(), opening)
-        view.findViewById<IdroidMacroBar>(R.id.barFat).set("Fat", item.fatG, (fatKcal / energy).toFloat(), opening)
+        view.findViewById<IdroidMacroBar>(R.id.barProtein).set("Protein", item.proteinG, (proteinKcal / energy).toFloat())
+        view.findViewById<IdroidMacroBar>(R.id.barCarbs).set("Carbs", item.carbG, (carbKcal / energy).toFloat())
+        view.findViewById<IdroidMacroBar>(R.id.barFat).set("Fat", item.fatG, (fatKcal / energy).toFloat())
 
         view.findViewById<TextView>(R.id.tvDetailNotes).apply {
             text = item.notes
@@ -169,15 +159,6 @@ class RationLogAdapter(private val context: Context) : BaseAdapter() {
             setTextColor(ContextCompat.getColor(context, if (pending) R.color.idroid_warn else R.color.idroid_line))
         }
 
-        detail.animate().cancel()
-        detail.alpha = 1f
-        detail.translationY = 0f
-        if (opening && android.animation.ValueAnimator.areAnimatorsEnabled()) {
-            detail.alpha = 0f
-            detail.translationY = -6f * density
-            detail.animate().alpha(1f).translationY(0f).setDuration(240)
-                .setInterpolator(DecelerateInterpolator()).start()
-        }
         return view
     }
 }

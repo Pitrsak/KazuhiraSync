@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
   iDroid projection, back to front:
-  camera feed (the world behind the projection) > hologram wash > HUD > rolling interference line > boot beam.
+  camera feed (the world behind the projection) > hologram wash > HUD > rolling interference line.
   The HUD is three real tabs (SCAN, LOG, CONFIG), a description line and a prompt bar whose buttons
   change with the tab and the selected ration.
 -->
@@ -313,18 +313,8 @@
     <com.kazuhira.hcsync.IdroidRollLineView
         android:id="@+id/rollLineView"
         android:layout_width="match_parent"
-        android:layout_height="match_parent"
+        android:layout_height="64dp"
+        android:layout_gravity="top"
         android:importantForAccessibility="no" />
-
-    <!-- Projector beam for the boot sequence -->
-    <View
-        android:id="@+id/bootBeam"
-        android:layout_width="match_parent"
-        android:layout_height="2dp"
-        android:layout_gravity="center_vertical"
-        android:background="@color/idroid_cyan_glow"
-        android:alpha="0"
-        android:importantForAccessibility="no"
-        tools:alpha="1" />
 
 </FrameLayout>

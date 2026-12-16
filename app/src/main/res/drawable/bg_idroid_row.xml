@@ -1,8 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- iDroid list row: hairline separator; selected (activated) = solid white bar, pressed = faint bar -->
-<selector xmlns:android="http://schemas.android.com/apk/res/android"
-    android:enterFadeDuration="140"
-    android:exitFadeDuration="180">
+<selector xmlns:android="http://schemas.android.com/apk/res/android">
     <item android:state_activated="true">
         <shape android:shape="rectangle">
             <solid android:color="@color/idroid_btn_primary_bg" />

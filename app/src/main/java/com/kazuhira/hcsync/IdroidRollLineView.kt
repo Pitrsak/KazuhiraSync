@@ -13,9 +13,12 @@ import android.view.animation.LinearInterpolator
 import kotlin.random.Random
 
 /**
- * The iDroid's interference line: a soft bright band that keeps rolling up the projection from
- * bottom to top, with a thin core that buzzes (flickers and jitters sideways) as it travels.
- * Drawn above the HUD, faint enough to keep text readable, and off when animations are disabled.
+ * The iDroid's interference line: a faint bright band that keeps rolling up the projection from
+ * bottom to top, its thin core buzzing (flickering and tearing sideways) as it travels.
+ *
+ * The view is only the strip itself; it moves with translationY, so the travel costs no redraw.
+ * Only the strip repaints, a few times per second, for the buzz. Drawn above the HUD, faint enough
+ * to keep text readable, and off when animations are disabled.
  */
 class IdroidRollLineView @JvmOverloads constructor(
     context: Context,
@@ -24,26 +27,29 @@ class IdroidRollLineView @JvmOverloads constructor(
 ) : View(context, attrs, defStyleAttr) {
 
     private val density = resources.displayMetrics.density
-    private val bandHeight = 90f * density
     private val bandPaint = Paint()
     private val corePaint = Paint().apply { color = Color.WHITE }
     private val random = Random(7)
 
-    private var phase = 0f
     private var animator: ValueAnimator? = null
+    private var coreAlpha = 40
+    private var tearX = 0f
+    private var tearOffset = 0f
+    private var lastBuzz = 0L
 
     init {
         isClickable = false
         isFocusable = false
+        visibility = INVISIBLE
     }
 
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
         super.onSizeChanged(w, h, oldw, oldh)
-        // Faint glow that trails below the core as the line moves up
+        // Core near the top, glow trailing below it as the line moves up
         bandPaint.shader = LinearGradient(
-            0f, 0f, 0f, bandHeight,
-            intArrayOf(Color.argb(0, 207, 243, 250), Color.argb(30, 207, 243, 250), Color.argb(10, 207, 243, 250), Color.argb(0, 207, 243, 250)),
-            floatArrayOf(0f, 0.12f, 0.45f, 1f),
+            0f, 0f, 0f, h.toFloat(),
+            intArrayOf(Color.argb(0, 207, 243, 250), Color.argb(26, 207, 243, 250), Color.argb(8, 207, 243, 250), Color.argb(0, 207, 243, 250)),
+            floatArrayOf(0f, 0.15f, 0.5f, 1f),
             Shader.TileMode.CLAMP
         )
     }
@@ -65,39 +71,45 @@ class IdroidRollLineView @JvmOverloads constructor(
     }
 
     private fun start() {
-        if (animator != null || !ValueAnimator.areAnimatorsEnabled()) return
+        if (animator != null || !IdroidMotion.enabled) return
         animator = ValueAnimator.ofFloat(0f, 1f).apply {
-            duration = 7000
+            duration = 9000
             repeatCount = ValueAnimator.INFINITE
             interpolator = LinearInterpolator()
-            addUpdateListener {
-                phase = it.animatedValue as Float
-                invalidate()
-            }
+            addUpdateListener { onFrame(it.animatedValue as Float) }
             start()
         }
     }
 
+    private fun onFrame(phase: Float) {
+        val parentHeight = (parent as? View)?.height ?: return
+        // Rolls up over the first 75% of the cycle, then stays off screen for a beat
+        if (phase > 0.75f || parentHeight == 0) {
+            if (visibility != INVISIBLE) visibility = INVISIBLE
+            return
+        }
+        if (visibility != VISIBLE) visibility = VISIBLE
+        val travel = phase / 0.75f
+        translationY = parentHeight - travel * (parentHeight + height)
+
+        // Buzz at ~12 Hz rather than every frame: reads as video noise, and keeps redraws rare
+        val now = System.currentTimeMillis()
+        if (now - lastBuzz > 80) {
+            lastBuzz = now
+            coreAlpha = 22 + random.nextInt(36)
+            tearX = width * (0.2f + random.nextFloat() * 0.6f)
+            tearOffset = (random.nextFloat() - 0.5f) * 5f * density
+            invalidate()
+        }
+    }
+
     override fun onDraw(canvas: Canvas) {
-        if (animator == null) return
         val w = width.toFloat()
-        val h = height.toFloat()
-        // Travel from just below the bottom edge to just above the top, then pause off screen for a beat
-        val travel = (phase / 0.8f).coerceAtMost(1f)
-        if (phase > 0.8f) return
-        val y = h + 8f * density - travel * (h + bandHeight + 16f * density)
-
-        canvas.save()
-        canvas.translate(0f, y)
-        canvas.drawRect(0f, 0f, w, bandHeight, bandPaint)
-        canvas.restore()
-
-        // Buzzing core: flickers and splits into short offset segments, like a bad video line
-        corePaint.alpha = 26 + random.nextInt(34)
-        val jitter = (random.nextFloat() - 0.5f) * 6f * density
-        val split = w * (0.25f + random.nextFloat() * 0.5f)
-        val thickness = 1f * density + random.nextFloat() * density
-        canvas.drawRect(0f, y, split, y + thickness, corePaint)
-        canvas.drawRect(split + jitter, y + jitter * 0.3f, w, y + jitter * 0.3f + thickness, corePaint)
+        canvas.drawRect(0f, 0f, w, height.toFloat(), bandPaint)
+        val coreY = height * 0.15f
+        val thickness = 1.2f * density
+        corePaint.alpha = coreAlpha
+        canvas.drawRect(0f, coreY, tearX, coreY + thickness, corePaint)
+        canvas.drawRect(tearX + tearOffset, coreY + tearOffset * 0.3f, w, coreY + tearOffset * 0.3f + thickness, corePaint)
     }
 }

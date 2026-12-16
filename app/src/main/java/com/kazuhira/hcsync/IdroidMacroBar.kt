@@ -1,13 +1,11 @@
 package com.kazuhira.hcsync
 
-import android.animation.ValueAnimator
 import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Paint
 import android.util.AttributeSet
 import android.util.TypedValue
 import android.view.View
-import android.view.animation.DecelerateInterpolator
 import androidx.core.content.ContextCompat
 import androidx.core.content.res.ResourcesCompat
 import kotlin.math.roundToInt
@@ -42,28 +40,13 @@ class IdroidMacroBar @JvmOverloads constructor(
     private var label = ""
     private var value = ""
     private var share = 0f
-    private var shown = 0f
-    private var animator: ValueAnimator? = null
 
-    fun set(label: String, grams: Double, share: Float, animate: Boolean) {
+    fun set(label: String, grams: Double, share: Float) {
         this.label = label
         this.value = RationFormat.grams(grams)
         this.share = share.coerceIn(0f, 1f)
-        val percent = (this.share * 100).roundToInt()
-        contentDescription = "$label ${grams.roundToInt()} grams, $percent percent of calories"
-        animator?.cancel()
-        if (animate && ValueAnimator.areAnimatorsEnabled()) {
-            animator = ValueAnimator.ofFloat(0f, this.share).apply {
-                duration = 420
-                startDelay = 80
-                interpolator = DecelerateInterpolator(1.4f)
-                addUpdateListener { shown = it.animatedValue as Float; invalidate() }
-                start()
-            }
-        } else {
-            shown = this.share
-            invalidate()
-        }
+        contentDescription = "$label ${grams.roundToInt()} grams, ${(this.share * 100).roundToInt()} percent of calories"
+        invalidate()
     }
 
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
@@ -84,11 +67,6 @@ class IdroidMacroBar @JvmOverloads constructor(
         if (right <= left) return
         val half = 2f * density
         canvas.drawRect(left, cy - half, right, cy + half, trackPaint)
-        canvas.drawRect(left, cy - half, left + (right - left) * shown, cy + half, fillPaint)
-    }
-
-    override fun onDetachedFromWindow() {
-        animator?.end()
-        super.onDetachedFromWindow()
+        canvas.drawRect(left, cy - half, left + (right - left) * share, cy + half, fillPaint)
     }
 }

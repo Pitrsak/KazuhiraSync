@@ -1,7 +1,6 @@
 package com.kazuhira.hcsync
 
 import android.Manifest
-import android.animation.ObjectAnimator
 import android.animation.ValueAnimator
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -13,7 +12,6 @@ import android.util.Size
 import android.view.HapticFeedbackConstants
 import android.view.LayoutInflater
 import android.view.View
-import android.view.animation.AccelerateInterpolator
 import android.view.animation.DecelerateInterpolator
 import android.view.inputmethod.InputMethodManager
 import android.widget.EditText
@@ -96,7 +94,6 @@ class MainActivity : AppCompatActivity() {
     private lateinit var cameraPreviewView: PreviewView
     private lateinit var overlayView: IdroidOverlayView
     private lateinit var hud: LinearLayout
-    private lateinit var bootBeam: View
     private lateinit var tvOpticalStatus: TextView
     private lateinit var tabBar: IdroidTabBar
     private lateinit var panels: List<View>
@@ -137,8 +134,6 @@ class MainActivity : AppCompatActivity() {
     private var pendingCount = 0
     private var shownTodayKcal = 0.0
     private var kcalAnimator: ValueAnimator? = null
-    private var panelFlicker: ObjectAnimator? = null
-    private var promptSignature = ""
     private var openOption: View? = null
     private var draftProvider = "gemini"
     private var draftModel = GeminiVisionService.DEFAULT_GEMINI_MODEL
@@ -220,7 +215,6 @@ class MainActivity : AppCompatActivity() {
         cameraPreviewView = findViewById(R.id.cameraPreviewView)
         overlayView = findViewById(R.id.idroidOverlayView)
         hud = findViewById(R.id.layoutIdroidUi)
-        bootBeam = findViewById(R.id.bootBeam)
         tvOpticalStatus = findViewById(R.id.tvOpticalStatus)
         tabBar = findViewById(R.id.tabBar)
         panels = listOf(findViewById(R.id.panelScan), findViewById(R.id.panelLog), findViewById(R.id.panelConfig))
@@ -349,79 +343,25 @@ class MainActivity : AppCompatActivity() {
                 "Choose how Kaz reads your meals and where rations are sent."
             }
         }
-        if (index == TAB_SCAN) reticle.lockIn()
         refreshPrompts()
         showPanel(from, to)
     }
 
-    /** The current panel collapses to a line and the next one unfolds from the centre, with a flicker. */
+    /** Panels swap at once and the new one flickers on, like switching iDroid tabs with L1 / R1. */
     private fun showPanel(from: View, to: View) {
-        panelFlicker?.cancel()
-        panels.forEach { panel ->
-            panel.animate().cancel()
-            panel.scaleY = 1f
-            panel.alpha = 1f
-            if (panel !== from && panel !== to) panel.visibility = View.GONE
-        }
-        if (!ValueAnimator.areAnimatorsEnabled()) {
-            from.visibility = View.GONE
-            to.visibility = View.VISIBLE
-            return
-        }
-        from.visibility = View.VISIBLE
-        from.animate()
-            .scaleY(0.02f).alpha(0f)
-            .setStartDelay(0).setDuration(110)
-            .setInterpolator(AccelerateInterpolator())
-            .withEndAction {
-                from.visibility = View.GONE
-                from.scaleY = 1f
-                from.alpha = 1f
-            }
-            .start()
+        from.visibility = View.GONE
         to.visibility = View.VISIBLE
-        to.scaleY = 0.02f
-        to.alpha = 0f
-        to.animate()
-            .scaleY(1f)
-            .setStartDelay(100).setDuration(240)
-            .setInterpolator(DecelerateInterpolator(1.6f))
-            .start()
-        panelFlicker = ObjectAnimator.ofFloat(to, View.ALPHA, 0f, 1f, 0.5f, 1f).apply {
-            startDelay = 100
-            duration = 260
-            start()
-        }
+        IdroidMotion.flickerIn(to)
     }
 
-    /**
-     * Power-on: a projector beam draws across the screen, then the HUD unfolds out of it with a
-     * flicker and the reticle locks onto the plate. Skipped when system animations are off.
-     */
+    /** Opening the iDroid: the whole projection flickers on, then the reticle appears on the plate. */
     private fun playBootSequence() {
-        if (!ValueAnimator.areAnimatorsEnabled()) {
-            reticle.lockIn()
-            return
-        }
-        hud.alpha = 0f
-        hud.scaleY = 0.01f
-        bootBeam.alpha = 1f
-        bootBeam.scaleX = 0f
-        bootBeam.animate()
-            .scaleX(1f)
-            .setDuration(280)
-            .setInterpolator(DecelerateInterpolator(2f))
-            .withEndAction {
-                hud.animate().scaleY(1f).setDuration(380).setInterpolator(DecelerateInterpolator(1.6f)).start()
-                ObjectAnimator.ofFloat(hud, View.ALPHA, 0f, 1f, 0.55f, 1f, 0.8f, 1f).setDuration(440).start()
-                bootBeam.animate().alpha(0f).setStartDelay(140).setDuration(320).start()
-                hud.postDelayed({ reticle.lockIn() }, 300)
-            }
-            .start()
+        IdroidMotion.powerOn(hud)
+        reticle.alpha = 0f
+        hud.postDelayed({ reticle.lockIn() }, if (IdroidMotion.enabled) 380L else 0L)
     }
 
     private fun setPrompts(vararg prompts: Prompt) {
-        val signature = prompts.joinToString("|") { "${it.label}:${it.kind}:${it.enabled}" }
         promptButtons.forEachIndexed { i, button ->
             val prompt = prompts.getOrNull(i)
             if (prompt == null) {
@@ -462,11 +402,6 @@ class MainActivity : AppCompatActivity() {
             }
         }
         promptBar.requestLayout()
-        // New prompts blink in, the way iDroid button hints refresh when the context changes
-        if (signature != promptSignature && promptSignature.isNotEmpty() && ValueAnimator.areAnimatorsEnabled()) {
-            ObjectAnimator.ofFloat(promptBar, View.ALPHA, 0.25f, 1f, 0.7f, 1f).setDuration(200).start()
-        }
-        promptSignature = signature
     }
 
     private fun refreshPrompts() {
@@ -631,7 +566,6 @@ class MainActivity : AppCompatActivity() {
         analysing = value
         progressBar.visibility = if (value) View.VISIBLE else View.INVISIBLE
         overlayView.scanning = value
-        reticle.scanning = value
         reticle.caption = if (value) "Hold on, Kaz is reading the meal" else "Fill the frame with the plate"
         refreshPrompts()
     }
@@ -1143,12 +1077,7 @@ class MainActivity : AppCompatActivity() {
         openOption = row
         row.isActivated = true
         detail.visibility = View.VISIBLE
-        if (ValueAnimator.areAnimatorsEnabled()) {
-            detail.alpha = 0f
-            detail.translationY = -6f * resources.displayMetrics.density
-            detail.animate().alpha(1f).translationY(0f).setStartDelay(0).setDuration(220)
-                .setInterpolator(DecelerateInterpolator()).start()
-        }
+        IdroidMotion.flickerIn(detail)
         statusText.text = when (row) {
             optProvider -> "Pick where scans are sent. Both use the same Gemini models."
             optModel -> "Choose the model Kaz uses to read your meals. Flash-Lite answers fastest."
@@ -1166,9 +1095,6 @@ class MainActivity : AppCompatActivity() {
         row.isActivated = false
         openOption = null
         listOf(layoutProviderChoices, layoutModelChoices, layoutApiKey, layoutSamsungHelp).forEach {
-            it.animate().cancel()
-            it.alpha = 1f
-            it.translationY = 0f
             it.visibility = View.GONE
         }
         hideKeyboard()

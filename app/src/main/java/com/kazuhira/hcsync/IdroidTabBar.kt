@@ -13,16 +13,13 @@ import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
 import android.view.View
 import android.view.accessibility.AccessibilityNodeInfo
-import android.view.animation.PathInterpolator
 import androidx.core.content.ContextCompat
 import androidx.core.content.res.ResourcesCompat
-import kotlin.math.abs
-import kotlin.math.max
 
 /**
  * The iDroid tab strip ("MISSIONS | MAP | MOTHER BASE"): idle tabs are open-bottomed hairline
- * frames; the active tab is a raised solid white block with dark text. Switching tabs slides the
- * white block across to the new tab.
+ * frames; the active tab is a raised solid white block with dark text. Switching tabs snaps the
+ * block to the new tab, where it flickers on.
  */
 class IdroidTabBar @JvmOverloads constructor(
     context: Context,
@@ -33,29 +30,25 @@ class IdroidTabBar @JvmOverloads constructor(
     var tabs: List<String> = listOf("SCAN", "LOG", "CONFIG")
         set(value) {
             field = value
-            position = activeIndex.toFloat()
             invalidate()
         }
 
-    /** The raised tab. Changing it slides the white block over. */
+    /** The raised tab. Changing it snaps the white block over and flickers it on. */
     var activeIndex = 0
         set(value) {
             if (field == value) return
             field = value
-            animateTo(value)
+            flickerBlock()
             contentDescription = "${tabs.getOrNull(value)?.lowercase()?.replaceFirstChar { it.titlecase() }} tab selected"
         }
 
     /** Invoked with the tapped tab index. */
     var onTabClick: ((Int) -> Unit)? = null
 
-    /** Fractional index of the white block, animated between tabs. */
-    private var position = 0f
-    private var slideAnimator: ValueAnimator? = null
-
+    /** Opacity of the white block while it flickers on; 1 at rest. */
+    private var blockAlpha = 1f
+    private var flickerAnimator: ValueAnimator? = null
     private var pressedIndex = -1
-    private var pressGlow = 0f
-    private var pressAnimator: ValueAnimator? = null
 
     private val density = resources.displayMetrics.density
     private fun sp(value: Float) =
@@ -85,7 +78,7 @@ class IdroidTabBar @JvmOverloads constructor(
     private val idleText = ContextCompat.getColor(context, R.color.idroid_line)
     private val activeText = ContextCompat.getColor(context, R.color.idroid_ink)
     private val argb = ArgbEvaluator()
-    private val pressAlpha = pressPaint.alpha
+    private val blockFullAlpha = blockPaint.alpha
     private val path = Path()
 
     init {
@@ -101,7 +94,7 @@ class IdroidTabBar @JvmOverloads constructor(
         )
     }
 
-    private fun tabLeft(i: Float): Float = width * i / tabs.size
+    private fun tabLeft(i: Int): Float = width.toFloat() * i / tabs.size
 
     override fun onDraw(canvas: Canvas) {
         if (tabs.isEmpty() || width == 0) return
@@ -112,94 +105,71 @@ class IdroidTabBar @JvmOverloads constructor(
         val idleTop = 12f * density
         val activeTop = 2f * density
 
-        // How "raised" each tab is: 1 under the white block, fading out as it slides away
-        fun lift(i: Int) = max(0f, 1f - abs(position - i))
-
-        tabs.forEachIndexed { i, _ ->
-            val left = tabLeft(i.toFloat()) + gap / 2f
-            val right = tabLeft(i + 1f) - gap / 2f
-            if (i == pressedIndex && pressGlow > 0f) {
-                pressPaint.alpha = (pressAlpha * pressGlow).toInt()
-                canvas.drawRect(left, idleTop, right, bottom, pressPaint)
-            }
-            // Open-bottomed frame for idle tabs, faded out under the block
-            framePaint.alpha = (255 * 0.35f * (1f - lift(i))).toInt()
-            path.reset()
-            path.moveTo(left, bottom)
-            path.lineTo(left, idleTop)
-            path.lineTo(right, idleTop)
-            path.lineTo(right, bottom)
-            canvas.drawPath(path, framePaint)
-        }
-
-        // The white block, sliding between tabs; it rises a little as it settles
-        val settle = 1f - abs(position - Math.round(position)) * 2f
-        val blockTop = idleTop + (activeTop - idleTop) * settle.coerceIn(0f, 1f)
-        val blockLeft = tabLeft(position) + gap / 2f
-        val blockRight = tabLeft(position + 1f) - gap / 2f
-        canvas.drawRect(blockLeft, blockTop, blockRight, bottom, blockPaint)
-
         tabs.forEachIndexed { i, label ->
-            val f = lift(i)
-            labelPaint.color = argb.evaluate(f, idleText, activeText) as Int
-            val top = idleTop + (activeTop - idleTop) * f
-            val cx = (tabLeft(i.toFloat()) + tabLeft(i + 1f)) / 2f
-            canvas.drawText(label, cx, (top + bottom) / 2f + labelPaint.textSize * 0.36f, labelPaint)
+            val left = tabLeft(i) + gap / 2f
+            val right = tabLeft(i + 1) - gap / 2f
+            val active = i == activeIndex
+            if (active) {
+                blockPaint.alpha = (blockFullAlpha * blockAlpha).toInt()
+                canvas.drawRect(left, activeTop, right, bottom, blockPaint)
+            } else {
+                if (i == pressedIndex) canvas.drawRect(left, idleTop, right, bottom, pressPaint)
+                // Open-bottomed frame
+                path.reset()
+                path.moveTo(left, bottom)
+                path.lineTo(left, idleTop)
+                path.lineTo(right, idleTop)
+                path.lineTo(right, bottom)
+                canvas.drawPath(path, framePaint)
+            }
+            labelPaint.color = if (active) argb.evaluate(blockAlpha, idleText, activeText) as Int else idleText
+            val top = if (active) activeTop else idleTop
+            canvas.drawText(label, (left + right) / 2f, (top + bottom) / 2f + labelPaint.textSize * 0.36f, labelPaint)
         }
 
         canvas.drawLine(0f, h - 0.5f * density, w, h - 0.5f * density, baselinePaint)
     }
 
-    private fun animateTo(index: Int) {
-        slideAnimator?.cancel()
-        if (!ValueAnimator.areAnimatorsEnabled() || !isLaidOut) {
-            position = index.toFloat()
-            invalidate()
-            return
-        }
-        slideAnimator = ValueAnimator.ofFloat(position, index.toFloat()).apply {
-            duration = 280
-            interpolator = PathInterpolator(0.2f, 0.8f, 0.2f, 1f)
-            addUpdateListener {
-                position = it.animatedValue as Float
-                invalidate()
+    private fun flickerBlock() {
+        flickerAnimator?.cancel()
+        blockAlpha = 1f
+        if (IdroidMotion.enabled && isLaidOut) {
+            val frames = floatArrayOf(0f, 1f, 0.3f, 1f)
+            flickerAnimator = ValueAnimator.ofFloat(0f, 1f).apply {
+                duration = 120
+                addUpdateListener {
+                    val step = ((it.animatedValue as Float) * frames.size).toInt().coerceAtMost(frames.size - 1)
+                    blockAlpha = frames[step]
+                    invalidate()
+                }
+                start()
             }
-            start()
         }
+        invalidate()
     }
 
     private fun tabAt(x: Float): Int =
-        tabs.indices.firstOrNull { x >= tabLeft(it.toFloat()) && x < tabLeft(it + 1f) } ?: -1
-
-    private fun releaseGlow() {
-        pressAnimator?.cancel()
-        pressAnimator = ValueAnimator.ofFloat(pressGlow, 0f).apply {
-            duration = 220
-            addUpdateListener {
-                pressGlow = it.animatedValue as Float
-                invalidate()
-            }
-            start()
-        }
-    }
+        tabs.indices.firstOrNull { x >= tabLeft(it) && x < tabLeft(it + 1) } ?: -1
 
     override fun onTouchEvent(event: MotionEvent): Boolean {
         when (event.action) {
             MotionEvent.ACTION_DOWN -> {
-                pressAnimator?.cancel()
                 pressedIndex = tabAt(event.x)
-                pressGlow = if (pressedIndex == activeIndex) 0f else 1f
                 invalidate()
             }
             MotionEvent.ACTION_UP -> {
                 val index = tabAt(event.x)
-                releaseGlow()
+                pressedIndex = -1
+                invalidate()
                 if (index in tabs.indices) {
                     performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
                     onTabClick?.invoke(index)
                 }
             }
-            MotionEvent.ACTION_CANCEL -> releaseGlow()
+            MotionEvent.ACTION_CANCEL -> {
+                pressedIndex = -1
+                invalidate()
+            }
         }
         return super.onTouchEvent(event)
     }
@@ -219,8 +189,7 @@ class IdroidTabBar @JvmOverloads constructor(
     }
 
     override fun onDetachedFromWindow() {
-        slideAnimator?.cancel()
-        pressAnimator?.cancel()
+        flickerAnimator?.cancel()
         super.onDetachedFromWindow()
     }
 }
